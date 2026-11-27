@@ -111,6 +111,30 @@ namespace BuildSystem
             Debug.Log($"[RunnerBuilder] Scene saved: {ScenePath}");
         }
 
+        // WebGL-сборка в Builds/WebGL. Итог пишется ещё и в Builds/webgl-build.txt: по нему видно, что сборка закончилась.
+        [MenuItem("Runner/Build WebGL", priority = 20)]
+        public static void BuildWebGL()
+        {
+            ApplyProjectSettings();
+            Directory.CreateDirectory("Builds");
+            File.Delete(BuildReportPath);
+            var report = UnityEditor.BuildPipeline.BuildPlayer(new BuildPlayerOptions
+            {
+                scenes = new[] { ScenePath },
+                locationPathName = WebGLOutput,
+                target = BuildTarget.WebGL,
+                options = BuildOptions.None
+            });
+            var summary = report.summary;
+            string line = $"{summary.result} {summary.totalSize / 1048576f:0.0} MB {summary.totalTime.TotalSeconds:0} s errors {summary.totalErrors}";
+            File.WriteAllText(BuildReportPath, line);
+            Debug.Log($"[RunnerBuilder] WebGL build {line}: {summary.outputPath}");
+            if (Application.isBatchMode && summary.result != UnityEditor.Build.Reporting.BuildResult.Succeeded) EditorApplication.Exit(1);
+        }
+
+        const string WebGLOutput = "Builds/WebGL";
+        const string BuildReportPath = "Builds/webgl-build.txt";
+
         // ---------- Настройки проекта ----------
 
         static void ApplyProjectSettings()
@@ -127,6 +151,7 @@ namespace BuildSystem
             PlayerSettings.SetManagedStrippingLevel(NamedBuildTarget.WebGL, ManagedStrippingLevel.High);
             PlayerSettings.SetIl2CppCodeGeneration(NamedBuildTarget.WebGL, Il2CppCodeGeneration.OptimizeSize);
             // Хостинг может не отдавать заголовок Content-Encoding для готовых .br, тогда файлы распаковывает сам загрузчик.
+            PlayerSettings.WebGL.template = "PROJECT:Runner";
             PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Brotli;
             PlayerSettings.WebGL.decompressionFallback = true;
             PlayerSettings.WebGL.nameFilesAsHashes = true;
