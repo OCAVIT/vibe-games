@@ -25,6 +25,7 @@ namespace GameSystem
         [SerializeField] RunnerView runnerView;
         [SerializeField] TrackGenerator track;
         [SerializeField] FollowCamera followCamera;
+        [SerializeField] ScreenEffects screenEffects;
         [SerializeField] HudView hud;
 
         [Tooltip("Пауза между ударом и экраном итога, с")]
@@ -119,6 +120,7 @@ namespace GameSystem
             runnerView.ResetView();
             track.ResetTrack(seed != 0 ? seed : Environment.TickCount, Pace.Speed);
             followCamera.SetSpeed01(0f);
+            if (screenEffects != null) screenEffects.ResetRun();
         }
 
         void Run(float deltaTime, RunnerCommands commands)
@@ -136,6 +138,7 @@ namespace GameSystem
             if (State != RunState.Running) return;
             runnerView.SetForwardSpeed(Pace.Speed);
             followCamera.SetSpeed01(Pace.Difficulty);
+            if (screenEffects != null) screenEffects.SetSpeed01(Pace.Difficulty);
             hud.UpdateRun(Score.Points, Score.Distance, Score.Coins, Pace.Difficulty, stateTime);
 
             if (recordAnnounced || best <= 0 || Score.Points <= best) return;
@@ -154,6 +157,11 @@ namespace GameSystem
             runnerView.SetForwardSpeed(0f);
             followCamera.ShowCrash();
             hud.Crash();
+            if (screenEffects != null)
+            {
+                screenEffects.Hit();
+                screenEffects.SetSpeed01(0f);
+            }
             SetState(RunState.Crashed);
         }
 
@@ -167,6 +175,7 @@ namespace GameSystem
             }
             SetState(RunState.Result);
             hud.ShowResult(Score.Points, Score.Distance, Score.Coins, best, newBest);
+            if (screenEffects != null) screenEffects.Dim(true);
         }
 
         void SetState(RunState state)

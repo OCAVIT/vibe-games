@@ -125,6 +125,27 @@ namespace RunnerTests.EditMode
             Assert.Greater(low, 0.01f, "Часть монет лежит низко под перекладинами");
         }
 
+        // Монета, которая висит в воздухе не над барьером, должна требовать прыжка:
+        // стоящий бегун (хитбокс 1,7 м, радиус сбора 0,4 м) до неё не дотягивается, а в прыжке достаёт.
+        [Test]
+        public void AirCoinsNeedAJump([Values(41, 42, 43)] int seed)
+        {
+            const float StandingReach = 1.7f + 0.4f;
+            const float JumpingReach = 1.5f + 1.7f + 0.4f;
+            Plan(seed, 1200, out List<ObstaclePlacement> obstacles, out List<CoinPlacement> coins, out _);
+            var hurdles = obstacles.Where(o => o.Kind == ObstacleKind.Hurdle).ToList();
+            int air = 0;
+            foreach (CoinPlacement coin in coins.Where(c => c.Height > 1.4f))
+            {
+                bool overHurdle = hurdles.Any(h => Mathf.Abs(lanes.X(h.Lane) - coin.X) < 0.1f && Mathf.Abs(h.Z + 0.2f - coin.Z) < 8f);
+                if (overHurdle) continue;
+                air++;
+                Assert.Greater(coin.Height, StandingReach + 0.1f, $"Монета на {coin.Z:0.0} м висит в воздухе, но собирается без прыжка");
+                Assert.Less(coin.Height, JumpingReach - 0.3f, $"Монета на {coin.Z:0.0} м слишком высоко даже для прыжка");
+            }
+            Assert.Greater(air, 0, "Дуги в воздухе на передышках встречаются");
+        }
+
         [Test]
         public void CoinChainsStayShort()
         {

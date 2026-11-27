@@ -30,7 +30,7 @@ namespace BuildSystem
         const float TrainLength = 24f;
         const float SegmentLength = 30f;
 
-        static readonly Color HorizonColor = Hex("C9D8EA");
+        static readonly Color HorizonColor = Hex("CFDCEB");
 
         [MenuItem("Runner/Rebuild Scene and Prefabs", priority = 1)]
         public static void Rebuild()
@@ -61,7 +61,7 @@ namespace BuildSystem
             Scenery arch = SceneryPrefabs.Arch();
 
             MakeLighting();
-            MakePostProcessing();
+            ScreenEffects screenEffects = MakePostProcessing();
 
             var runnerObject = (GameObject)PrefabUtility.InstantiatePrefab(runnerPrefab.gameObject);
             var runner = runnerObject.GetComponent<RunnerMotor>();
@@ -101,6 +101,7 @@ namespace BuildSystem
             Set(flow, "runnerView", runner.GetComponent<RunnerView>());
             Set(flow, "track", track);
             Set(flow, "followCamera", followCamera);
+            Set(flow, "screenEffects", screenEffects);
             Set(flow, "hud", hud);
 
             Directory.CreateDirectory(Path.GetDirectoryName(ScenePath));
@@ -154,6 +155,8 @@ namespace BuildSystem
             pipeline.mainLightShadowmapResolution = 2048;
             EditorUtility.SetDirty(pipeline);
 
+            EnsureAmbientOcclusion(AssetDatabase.LoadAssetAtPath<UniversalRendererData>(RenderingFolder + "/RunnerRenderer.asset"));
+
             GraphicsSettings.defaultRenderPipeline = pipeline;
             int current = QualitySettings.GetQualityLevel();
             for (int level = 0; level < QualitySettings.names.Length; level++)
@@ -163,6 +166,45 @@ namespace BuildSystem
             }
             QualitySettings.SetQualityLevel(current, false);
             AssetDatabase.SaveAssets();
+        }
+
+        // SSAO: мягкая тень в углах и стыках, у блочных моделей появляется объём.
+        // Половинное разрешение и мало выборок, чтобы WebGL-сборка не просела.
+        static void EnsureAmbientOcclusion(UniversalRendererData renderer)
+        {
+            if (renderer == null) return;
+            ScreenSpaceAmbientOcclusion ssao = null;
+            foreach (ScriptableRendererFeature feature in renderer.rendererFeatures)
+            {
+                if (feature is ScreenSpaceAmbientOcclusion existing) ssao = existing;
+            }
+
+            if (ssao == null)
+            {
+                ssao = ScriptableObject.CreateInstance<ScreenSpaceAmbientOcclusion>();
+                ssao.name = "Screen Space Ambient Occlusion";
+                AssetDatabase.AddObjectToAsset(ssao, renderer);
+                AssetDatabase.TryGetGUIDAndLocalFileIdentifier(ssao, out string _, out long localId);
+                var data = new SerializedObject(renderer);
+                SerializedProperty features = data.FindProperty("m_RendererFeatures");
+                SerializedProperty map = data.FindProperty("m_RendererFeatureMap");
+                features.arraySize++;
+                features.GetArrayElementAtIndex(features.arraySize - 1).objectReferenceValue = ssao;
+                map.arraySize++;
+                map.GetArrayElementAtIndex(map.arraySize - 1).longValue = localId;
+                data.ApplyModifiedPropertiesWithoutUndo();
+            }
+
+            var settings = new SerializedObject(ssao);
+            settings.FindProperty("m_Settings.Downsample").boolValue = true;
+            settings.FindProperty("m_Settings.Intensity").floatValue = 1.2f;
+            settings.FindProperty("m_Settings.Radius").floatValue = 0.3f;
+            settings.FindProperty("m_Settings.DirectLightingStrength").floatValue = 0.3f;
+            settings.FindProperty("m_Settings.Falloff").floatValue = 60f;
+            SerializedProperty samples = settings.FindProperty("m_Settings.Samples");
+            samples.enumValueIndex = System.Array.IndexOf(samples.enumNames, "Low");
+            settings.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(renderer);
         }
 
         // Баланс переживает пересборку сцены: существующий ассет не перезаписывается.
@@ -180,15 +222,16 @@ namespace BuildSystem
             return settings;
         }
 
+        // Тёплое солнце пониже, чтобы тени были длиннее, и прохладный рассеянный свет сверху: так город выглядит как ранним вечером.
         static void MakeLighting()
         {
             var sun = new GameObject("Sun").AddComponent<Light>();
             sun.type = LightType.Directional;
-            sun.color = Hex("FFF1DC");
-            sun.intensity = 1.25f;
+            sun.color = Hex("FFE2BE");
+            sun.intensity = 1.4f;
             sun.shadows = LightShadows.Soft;
-            sun.shadowStrength = 0.7f;
-            sun.transform.rotation = Quaternion.Euler(42f, -38f, 0f);
+            sun.shadowStrength = 0.75f;
+            sun.transform.rotation = Quaternion.Euler(34f, -42f, 0f);
 
             string skyPath = RenderingFolder + "/Sky.mat";
             var sky = AssetDatabase.LoadAssetAtPath<Material>(skyPath);
@@ -199,18 +242,18 @@ namespace BuildSystem
             }
             sky.SetFloat("_SunSize", 0.035f);
             sky.SetFloat("_SunSizeConvergence", 6f);
-            sky.SetFloat("_AtmosphereThickness", 0.85f);
-            sky.SetColor("_SkyTint", Hex("7FA6D9"));
+            sky.SetFloat("_AtmosphereThickness", 0.95f);
+            sky.SetColor("_SkyTint", Hex("6F9EE0"));
             sky.SetColor("_GroundColor", Hex("6B7486"));
-            sky.SetFloat("_Exposure", 1.2f);
+            sky.SetFloat("_Exposure", 1.25f);
             EditorUtility.SetDirty(sky);
 
             RenderSettings.sun = sun;
             RenderSettings.skybox = sky;
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = Hex("B9C9DD");
-            RenderSettings.ambientEquatorColor = Hex("8C9AAE");
-            RenderSettings.ambientGroundColor = Hex("4C566A");
+            RenderSettings.ambientSkyColor = Hex("A9C2E8");
+            RenderSettings.ambientEquatorColor = Hex("C2B6A8");
+            RenderSettings.ambientGroundColor = Hex("57536A");
             // Туман в цвет горизонта: новые куски дороги появляются вдали незаметно.
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
@@ -219,8 +262,13 @@ namespace BuildSystem
             RenderSettings.fogEndDistance = 175f;
         }
 
-        // Мягкое свечение ярких мест, тональная компрессия, чуть больше контраста и насыщенности, лёгкая виньетка.
-        static void MakePostProcessing()
+        // Пост-обработка:
+        // - тёплое свечение ярких мест: монет, фонарей, фар;
+        // - мягкая тональная компрессия, чуть больше контраста и насыщенности;
+        // - тёплые светлые места и прохладные тени (split toning), лёгкий тёплый баланс белого;
+        // - размытие дали в тумане, мягкая виньетка, едва заметное зерно;
+        // - хроматическая аберрация и бочка линзы заданы слабо: их усиливает ScreenEffects на скорости и при ударе.
+        static ScreenEffects MakePostProcessing()
         {
             string path = RenderingFolder + "/RunnerVolume.asset";
             var profile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(path);
@@ -231,24 +279,64 @@ namespace BuildSystem
             }
 
             Bloom bloom = Effect<Bloom>(profile);
-            bloom.threshold.Override(1f);
-            bloom.intensity.Override(0.6f);
-            bloom.scatter.Override(0.65f);
+            bloom.threshold.Override(0.95f);
+            bloom.intensity.Override(0.85f);
+            bloom.scatter.Override(0.72f);
+            bloom.tint.Override(new Color(1f, 0.94f, 0.86f));
+            bloom.highQualityFiltering.Override(false);
+
             Tonemapping tonemapping = Effect<Tonemapping>(profile);
             tonemapping.mode.Override(TonemappingMode.Neutral);
+
             ColorAdjustments colors = Effect<ColorAdjustments>(profile);
-            colors.postExposure.Override(0.15f);
-            colors.contrast.Override(12f);
-            colors.saturation.Override(14f);
+            colors.postExposure.Override(0.2f);
+            colors.contrast.Override(16f);
+            colors.saturation.Override(18f);
+            colors.colorFilter.Override(new Color(1f, 0.985f, 0.96f));
+
+            WhiteBalance balance = Effect<WhiteBalance>(profile);
+            balance.temperature.Override(8f);
+            balance.tint.Override(3f);
+
+            SplitToning toning = Effect<SplitToning>(profile);
+            toning.shadows.Override(Hex("3E5C8A"));
+            toning.highlights.Override(Hex("FFD7A0"));
+            toning.balance.Override(-10f);
+
+            DepthOfField depth = Effect<DepthOfField>(profile);
+            depth.mode.Override(DepthOfFieldMode.Gaussian);
+            depth.gaussianStart.Override(55f);
+            depth.gaussianEnd.Override(150f);
+            depth.gaussianMaxRadius.Override(1f);
+            depth.highQualitySampling.Override(false);
+
             Vignette vignette = Effect<Vignette>(profile);
-            vignette.intensity.Override(0.2f);
-            vignette.smoothness.Override(0.45f);
+            vignette.color.Override(new Color(0.05f, 0.07f, 0.12f));
+            vignette.intensity.Override(0.24f);
+            vignette.smoothness.Override(0.5f);
+
+            ChromaticAberration aberration = Effect<ChromaticAberration>(profile);
+            aberration.intensity.Override(0.05f);
+
+            LensDistortion distortion = Effect<LensDistortion>(profile);
+            distortion.intensity.Override(0f);
+            distortion.scale.Override(1f);
+
+            FilmGrain grain = Effect<FilmGrain>(profile);
+            grain.type.Override(FilmGrainLookup.Thin1);
+            grain.intensity.Override(0.12f);
+            grain.response.Override(0.8f);
+
             EditorUtility.SetDirty(profile);
             AssetDatabase.SaveAssets();
 
-            var volume = new GameObject("Post Processing").AddComponent<Volume>();
+            var volumeObject = new GameObject("Post Processing");
+            var volume = volumeObject.AddComponent<Volume>();
             volume.isGlobal = true;
             volume.sharedProfile = profile;
+            var effects = volumeObject.AddComponent<ScreenEffects>();
+            Set(effects, "volume", volume);
+            return effects;
         }
 
         static T Effect<T>(VolumeProfile profile) where T : VolumeComponent
@@ -420,9 +508,10 @@ namespace BuildSystem
                 renderer.shadowCastingMode = ShadowCastingMode.Off;
             }
 
+            // Радиус сбора чуть больше самой монеты. Стоящий бегун (1,7 м) дотягивается до монет ниже 2,1 м.
             var sphere = root.AddComponent<SphereCollider>();
             sphere.isTrigger = true;
-            sphere.radius = 0.5f;
+            sphere.radius = 0.4f;
             var coin = root.AddComponent<Coin>();
             Set(coin, "model", model);
             return SavePrefab(root).GetComponent<Coin>();

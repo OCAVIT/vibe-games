@@ -106,7 +106,7 @@ namespace RunnerTests.EditMode
             go.transform.position = new Vector3(0f, 0.9f, 5f);
             var sphere = go.AddComponent<SphereCollider>();
             sphere.isTrigger = true;
-            sphere.radius = 0.5f;
+            sphere.radius = 0.4f;
             var coin = go.AddComponent<Coin>();
             Physics.SyncTransforms();
 

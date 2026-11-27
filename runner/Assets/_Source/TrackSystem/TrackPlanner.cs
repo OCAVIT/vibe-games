@@ -319,7 +319,7 @@ namespace TrackSystem
                 else
                 {
                     int lane = random.Next(lanes.count);
-                    AddArc(lanes.X(lane), start + ArcHalfLength() + 2f);
+                    AddAirArc(lanes.X(lane), start + ArcHalfLength() + 2f);
                     coinLane = lane;
                 }
                 CommitShape();
@@ -509,6 +509,20 @@ namespace TrackSystem
             {
                 float u = i / (float)(count - 1) * 2f - 1f;
                 shape.Add(new CoinPlacement(x, centerZ + u * half, track.coinHeight + jumpHeight * 0.85f * (1f - u * u)));
+            }
+        }
+
+        // Монеты в воздухе на пустой дороге: висят на высоте обычной монеты плюс высота прыжка.
+        // Стоя до них не дотянуться, в прыжке они собираются почти на всём его протяжении.
+        void AddAirArc(float x, float centerZ)
+        {
+            float half = speed * jumpDuration * 0.5f * 0.7f;
+            float top = track.coinHeight + jumpHeight;
+            const int Count = 5;
+            for (int i = 0; i < Count; i++)
+            {
+                float u = i / (float)(Count - 1) * 2f - 1f;
+                shape.Add(new CoinPlacement(x, centerZ + u * half, top - jumpHeight * 0.1f * u * u));
             }
         }
 

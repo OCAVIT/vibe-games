@@ -93,7 +93,7 @@ namespace BuildSystem
             Chip(legend, new Vector2(24f, -24f), Parts.Hex("FFC83D"), "Барьер: прыжок");
             Chip(legend, new Vector2(282f, -24f), Parts.Hex("E5484D"), "Перекладина: подкат");
             Chip(legend, new Vector2(24f, -58f), Parts.Hex("6E7FA3"), "Стена: в сторону");
-            Chip(legend, new Vector2(282f, -58f), Parts.Hex("2EA39A"), "Состав: в сторону");
+            Chip(legend, new Vector2(282f, -58f), Parts.Hex("2EA39A"), "Трамвай: в сторону");
 
             Button start = MakeButton(content, "Start Button", "СТАРТ", TopLeft, new Vector2(150f, -592f), new Vector2(300f, 74f), 34f);
             Label(content, "Start Hint", "пробел или касание", medium, mediumShadow, 21f, new Color(1f, 1f, 1f, 0.8f), TextAlignmentOptions.Left,
