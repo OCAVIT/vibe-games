@@ -4,54 +4,208 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#121826">
-<title>vibe-games</title>
+<title>vibe-games: вход</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23E39B1B'/%3E%3Ccircle cx='16' cy='16' r='11' fill='%23FFD23F'/%3E%3Crect x='12.5' y='12.5' width='7' height='7' fill='%23FFF3B0' transform='rotate(45 16 16)'/%3E%3C/svg%3E">
-<style>
-  :root { color-scheme: dark; }
-  html, body { margin: 0; min-height: 100%; background: #121826; }
-  body {
-    display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 24px; box-sizing: border-box;
-    background: radial-gradient(circle at 50% 30%, #1F2738 0%, #121826 70%);
-    color: #fff; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
-  }
-  main { width: min(100%, 720px); }
-  h1 { margin: 0 0 8px; font-size: clamp(36px, 7vw, 56px); font-weight: 900; letter-spacing: 1px; }
-  p.lead { margin: 0 0 28px; color: #AEB8CC; font-size: 17px; line-height: 1.5; }
-  .games { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
-  .card {
-    display: flex; flex-direction: column; gap: 10px; padding: 22px; border-radius: 18px;
-    background: #1B2333; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35); text-decoration: none; color: inherit;
-  }
-  .card h2 { margin: 0; font-size: 24px; }
-  .card p { margin: 0; color: #AEB8CC; line-height: 1.45; }
-  .card .action {
-    margin-top: auto; align-self: flex-start; padding: 10px 22px; border-radius: 999px;
-    background: #FFC83D; color: #1B2233; font-weight: 800; box-shadow: 0 5px 0 #FF8A3D;
-  }
-  a.card:hover .action { background: #FFD766; }
-  .card.soon { opacity: 0.6; }
-  .card.soon .action { background: #2D374C; color: #AEB8CC; box-shadow: none; }
-  footer { margin-top: 28px; color: #6B7486; font-size: 14px; }
-  footer a { color: #AEB8CC; }
-</style>
+<link rel="stylesheet" href="app.css">
 </head>
 <body>
 <main>
   <h1>vibe-games</h1>
-  <p class="lead">Две небольшие веб-игры на Unity. Управление с клавиатуры, на телефоне свайпами.</p>
-  <div class="games">
-    <a class="card" href="runner/">
-      <h2>Раннер</h2>
-      <p>Беги по городу, уворачивайся от трамваев и барьеров, собирай монеты.</p>
-      <span class="action">Играть</span>
-    </a>
-    <div class="card soon">
-      <h2>Сюжетная игра</h2>
-      <p>Короткая история о школе магии в 3D.</p>
-      <span class="action">Скоро</span>
+  <p class="lead">Две небольшие веб-игры на Unity. Войдите по email, чтобы играть.</p>
+
+  <section id="email-step" class="card login hidden">
+    <h2>Вход</h2>
+    <p>Пришлём на почту шестизначный код. При первом входе аккаунт создастся сам.</p>
+    <form id="email-form" novalidate>
+      <label for="email">Email</label>
+      <input id="email" type="email" autocomplete="email" inputmode="email" placeholder="you@example.com" required>
+      <button class="primary" type="submit">Получить код</button>
+    </form>
+    <div id="email-message" class="message"></div>
+  </section>
+
+  <section id="code-step" class="card login hidden">
+    <h2>Введите код</h2>
+    <p id="code-hint">Отправили код на почту.</p>
+    <form id="code-form" novalidate>
+      <label for="code">Код из письма</label>
+      <input id="code" class="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" required>
+      <button class="primary" type="submit">Войти</button>
+    </form>
+    <div class="links">
+      <button id="resend" class="link" type="button" disabled>Отправить ещё раз</button>
+      <button id="change-email" class="link" type="button">Другой email</button>
     </div>
-  </div>
+    <div id="code-message" class="message"></div>
+  </section>
+
+  <section id="games-step" class="hidden">
+    <div class="card account">
+      <div class="who">Вы вошли как <b id="who"></b></div>
+      <button id="logout" class="link" type="button">Выйти</button>
+    </div>
+    <div class="games">
+      <a class="card game" href="runner/">
+        <h2>Раннер</h2>
+        <p>Беги по городу, уворачивайся от трамваев и барьеров, собирай монеты.</p>
+        <span class="action">Играть</span>
+      </a>
+      <div class="card game soon">
+        <h2>Сюжетная игра</h2>
+        <p>Короткая история о школе магии в 3D.</p>
+        <span class="action">Скоро</span>
+      </div>
+    </div>
+  </section>
+
   <footer>Исходный код: <a href="https://github.com/OCAVIT/vibe-games">github.com/OCAVIT/vibe-games</a></footer>
 </main>
+
+<script src="config.js"></script>
+<script src="auth.js"></script>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const steps = { email: $("email-step"), code: $("code-step"), games: $("games-step") };
+  let email = "";
+  let resendTimer = 0;
+
+  function show(name) {
+    for (const [key, element] of Object.entries(steps)) element.classList.toggle("hidden", key !== name);
+  }
+
+  function say(target, text, kind = "error") {
+    const box = $(target);
+    box.textContent = text || "";
+    box.className = "message " + kind;
+  }
+
+  // После входа возвращаем туда, откуда пришли, но только на свои страницы.
+  function nextUrl() {
+    const next = new URLSearchParams(location.search).get("next");
+    return next && next.startsWith("/") && !next.startsWith("//") ? next : null;
+  }
+
+  function enterGames(user) {
+    const next = nextUrl();
+    if (next) {
+      location.replace(next);
+      return;
+    }
+    $("who").textContent = user.email;
+    show("games");
+  }
+
+  function startResendCountdown(seconds) {
+    clearInterval(resendTimer);
+    let left = Math.max(1, Math.ceil(seconds));
+    const button = $("resend");
+    button.disabled = true;
+    const tick = () => {
+      if (left <= 0) {
+        clearInterval(resendTimer);
+        button.disabled = false;
+        button.textContent = "Отправить ещё раз";
+        return;
+      }
+      button.textContent = "Отправить ещё раз через " + left + " с";
+      left -= 1;
+    };
+    tick();
+    resendTimer = setInterval(tick, 1000);
+  }
+
+  VibeAuth.onSlowRequest((slow) => {
+    if (!slow) return;
+    const target = steps.code.classList.contains("hidden") ? "email-message" : "code-message";
+    say(target, "Сервер просыпается после паузы, это может занять до минуты…", "info");
+  });
+
+  async function sendCode(target) {
+    try {
+      const result = await VibeAuth.requestCode(email);
+      $("code-hint").textContent = "Отправили шестизначный код на " + email + ". Он действует " + Math.round(result.expires_in / 60) + " минут.";
+      show("code");
+      say("code-message", "");
+      $("code").value = "";
+      $("code").focus();
+      startResendCountdown(result.resend_in);
+      return true;
+    } catch (error) {
+      say(target, error.message);
+      if (error.retryAfter && error.code === "resend_too_soon") startResendCountdown(error.retryAfter);
+      return false;
+    }
+  }
+
+  $("email-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const value = $("email").value.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+      say("email-message", "Введите email целиком, например you@example.com.");
+      return;
+    }
+    email = value;
+    // Форму отправляют и кнопкой, и Enter, и автозаполнением, поэтому кнопку берём из самой формы.
+    const button = $("email-form").querySelector("button");
+    button.disabled = true;
+    say("email-message", "");
+    await sendCode("email-message");
+    button.disabled = false;
+  });
+
+  $("code-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const code = $("code").value.replace(/\D/g, "");
+    if (code.length !== 6) {
+      say("code-message", "В коде шесть цифр.");
+      return;
+    }
+    const button = $("code-form").querySelector("button");
+    button.disabled = true;
+    try {
+      const data = await VibeAuth.verify(email, code);
+      enterGames(data.user);
+    } catch (error) {
+      say("code-message", error.message);
+      $("code").select();
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  // Как только введены шесть цифр, код отправляется сам.
+  $("code").addEventListener("input", () => {
+    const digits = $("code").value.replace(/\D/g, "").slice(0, 6);
+    $("code").value = digits;
+    if (digits.length === 6) $("code-form").requestSubmit();
+  });
+
+  $("resend").addEventListener("click", () => sendCode("code-message"));
+  $("change-email").addEventListener("click", () => {
+    clearInterval(resendTimer);
+    show("email");
+    say("email-message", "");
+    $("email").focus();
+  });
+
+  $("logout").addEventListener("click", async () => {
+    await VibeAuth.logout();
+    show("email");
+    $("email").focus();
+  });
+
+  (async () => {
+    if (!VibeAuth.hasSession()) {
+      show("email");
+      return;
+    }
+    try {
+      enterGames(await VibeAuth.me());
+    } catch (error) {
+      show("email");
+      if (error.status !== 401) say("email-message", error.message);
+    }
+  })();
+</script>
 </body>
 </html>
