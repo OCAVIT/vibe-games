@@ -1,0 +1,4 @@
+<!-- Сюжет читается через JsonUtility: классы данных и их поля не должны вырезаться при сборке с сильной обрезкой кода. -->
+<linker>
+  <assembly fullname="Quest" preserve="all" />
+</linker>

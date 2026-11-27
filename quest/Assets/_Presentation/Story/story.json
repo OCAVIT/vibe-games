@@ -1,0 +1,106 @@
+{
+  "start": "h01",
+  "chapters": [
+    { "id": "hall", "number": 1, "title": "Зал посвящения" },
+    { "id": "potions", "number": 2, "title": "Класс зелий" },
+    { "id": "library", "number": 3, "title": "Библиотека" },
+    { "id": "tower", "number": 4, "title": "Северная башня" }
+  ],
+  "characters": [
+    { "id": "fitil", "name": "Фитиль", "color": "FFC83D" },
+    { "id": "olvera", "name": "Директор Ольвера", "color": "B9A6FF" },
+    { "id": "arden", "name": "Профессор Арден", "color": "8FE3B0" },
+    { "id": "mira", "name": "Мира", "color": "FF9EC4" },
+    { "id": "kael", "name": "Каэл", "color": "FF8A5C" }
+  ],
+  "endings": [
+    {
+      "id": "keepers",
+      "title": "Хранители",
+      "text": "Наутро Ольвера назвала тебя и Миру хранителями Лунного ключа. В Вельморе у тебя появился первый друг и первая тайна на двоих."
+    },
+    {
+      "id": "alone",
+      "title": "Одиночка",
+      "text": "Замок снова дышит магией, на утреннем собрании тебе аплодируют. Только место Миры за столом пустует, и никто не знает, что она была ни при чём."
+    },
+    {
+      "id": "shadow",
+      "title": "Тень",
+      "text": "Замок теперь слушается тебя. Но свечи горят холодным фиолетовым светом, ученики отводят глаза, а Фитиль больше не говорит ни слова."
+    }
+  ],
+  "nodes": [
+    { "id": "h01", "chapter": "hall", "shot": "wide", "goal": "Пройди посвящение", "text": "Полночь. Большой зал академии Вельмор. Сегодня твоя первая ночь в замке.", "next": "h02" },
+    { "id": "h02", "chapter": "hall", "speaker": "olvera", "shot": "olvera", "text": "Добро пожаловать в Вельмор. Каждый, кто входит в этот зал, получает палочку.", "next": "h03" },
+    { "id": "h03", "chapter": "hall", "speaker": "olvera", "text": "Палочка сама выбирает хозяина. Протяни руку.", "next": "h04" },
+    { "id": "h04", "chapter": "hall", "text": "Палочка ложится в ладонь. Она тёплая, будто давно тебя ждала.", "next": "h05" },
+    { "id": "h05", "chapter": "hall", "speaker": "fitil", "text": "А я Фитиль, фонарь-проводник! Буду светить и подсказывать.", "next": "h06" },
+    { "id": "h06", "chapter": "hall", "shot": "wide", "cue": "candles_out", "text": "Вдруг по залу проносится ледяной ветер. Свечи гаснут одна за другой.", "next": "h07" },
+    { "id": "h07", "chapter": "hall", "speaker": "olvera", "shot": "olvera", "text": "Лунный ключ... Его больше нет в башне. Без ключа магия замка угаснет к рассвету.", "next": "h08" },
+    { "id": "h08", "chapter": "hall", "speaker": "olvera", "text": "Ключ нужно найти до утра. Профессор Арден умеет проявлять следы. Ступай в класс зелий.", "next": "h09" },
+    { "id": "h09", "chapter": "hall", "speaker": "fitil", "shot": "candles", "goal": "Зажги три свечи заклинанием «Свет»", "task": "candles", "text": "Сначала вернём свет. Нарисуй круг прямо над свечой.", "next": "h10" },
+    { "id": "h10", "chapter": "hall", "speaker": "fitil", "shot": "passage", "cue": "passage", "text": "Получилось! За алтарём открылся проход. Идём!", "next": "p01" },
+
+    { "id": "p01", "chapter": "potions", "shot": "wide", "goal": "Найди профессора Ардена", "text": "Класс зелий. Пахнет полынью и жжёным сахаром. Витрина у стены разбита.", "next": "p02" },
+    { "id": "p02", "chapter": "potions", "speaker": "arden", "shot": "arden", "text": "Кто-то разбил витрину и унёс лунную пыль. А вот и подозреваемая.", "next": "p03" },
+    { "id": "p03", "chapter": "potions", "speaker": "mira", "shot": "mira", "text": "Я ничего не брала! Я прибежала на шум, а здесь уже были осколки.", "next": "p04" },
+    { "id": "p04", "chapter": "potions", "speaker": "arden", "shot": "arden", "text": "Разберёмся. Сначала сварим зелье следа: оно покажет, куда ушёл вор.", "next": "p05" },
+    { "id": "p05", "chapter": "potions", "speaker": "arden", "shot": "cauldron", "goal": "Свари зелье следа", "task": "potion", "text": "Рецепт перед тобой. Бросай ингредиенты в котёл строго по порядку.", "next": "p06" },
+    { "id": "p06", "chapter": "potions", "shot": "trail", "cue": "trail", "text": "Зелье вспыхивает серебром. По полу тянутся светящиеся следы. Они ведут в библиотеку.", "next": "p07" },
+    { "id": "p07", "chapter": "potions", "speaker": "arden", "shot": "arden", "text": "Следы чужие. Но Мира была здесь одна, так что до утра она посидит под замком.", "next": "p08" },
+    {
+      "id": "p08", "chapter": "potions", "speaker": "mira", "shot": "mira", "goal": "Реши, как быть с Мирой", "text": "Пожалуйста... Скажи им, что это не я!",
+      "choices": [
+        { "text": "Заступиться: «Мира пойдёт со мной искать вора»", "sets": "mira_trust", "next": "p09" },
+        { "text": "Промолчать", "next": "p12" }
+      ]
+    },
+    { "id": "p09", "chapter": "potions", "speaker": "arden", "shot": "arden", "text": "Смело. Хорошо, под твою ответственность.", "next": "p10" },
+    { "id": "p10", "chapter": "potions", "speaker": "mira", "shot": "mira", "text": "Спасибо! Иди по следам, а я позову директора. Встретимся в башне!", "next": "p11" },
+    { "id": "p11", "chapter": "potions", "speaker": "fitil", "text": "Вот это по-нашему. Следы ведут в библиотеку!", "next": "l01" },
+    { "id": "p12", "chapter": "potions", "shot": "mira", "text": "Мира опускает голову. Арден запирает дверь класса.", "next": "p13" },
+    { "id": "p13", "chapter": "potions", "speaker": "fitil", "text": "Ох... Ладно. Следы ждать не будут, идём.", "next": "l01" },
+
+    { "id": "l01", "chapter": "library", "shot": "wide", "goal": "Иди по следам", "text": "Библиотека. Следы обрываются у стеллажей, которые медленно ползают по залу.", "next": "l02" },
+    { "id": "l02", "chapter": "library", "speaker": "fitil", "shot": "shelves", "goal": "Сдвинь стеллажи заклинанием «Толчок»", "task": "shelves", "text": "Стеллажи загородили проход. Проведи черту поперёк стеллажа, куда хочешь его толкнуть.", "next": "l03" },
+    { "id": "l03", "chapter": "library", "speaker": "fitil", "shot": "runes", "goal": "Прояви руны заклинанием «Свет»", "task": "runes", "text": "На полу руны, но их почти не видно. Нарисуй над ними круг.", "next": "l04" },
+    { "id": "l04", "chapter": "library", "text": "Руны вспыхивают: «Ключ раскроет силу на вершине Северной башни. В полночь. К.»", "next": "l05" },
+    { "id": "l05", "chapter": "library", "speaker": "fitil", "text": "К.? Каэл! Старшекурсник, который вечно сидит в запретной секции.", "next": "l06" },
+    {
+      "id": "l06", "chapter": "library", "shot": "book", "goal": "Реши, что делать с книгой", "text": "На пюпитре лежит запретная книга. Она шепчет, что знает, как подчинить Лунный ключ.",
+      "choices": [
+        { "text": "Прочитать книгу", "sets": "read_book", "next": "l07" },
+        { "text": "Оставить книгу", "next": "l09" }
+      ]
+    },
+    { "id": "l07", "chapter": "library", "text": "Строки жгут глаза. Теперь ты знаешь слово, которое привязывает ключ к хозяину.", "next": "l08" },
+    { "id": "l08", "chapter": "library", "speaker": "fitil", "text": "Мне это не нравится. Совсем не нравится.", "next": "t01" },
+    { "id": "l09", "chapter": "library", "speaker": "fitil", "text": "Правильно. Такие книги всегда забирают больше, чем дают.", "next": "t01" },
+
+    { "id": "t01", "chapter": "tower", "shot": "wide", "goal": "Останови Каэла", "text": "Вершина Северной башни. Над головой огромная луна. Каэл держит Лунный ключ над алтарём.", "next": "t02" },
+    { "id": "t02", "chapter": "tower", "speaker": "kael", "shot": "kael", "text": "Новичок? Смешно. Замок годами меня не замечал. Сегодня он будет слушаться только меня.", "next": "t03" },
+    { "id": "t03", "chapter": "tower", "branches": [ { "when": "mira_trust", "next": "t04" }, { "next": "t06" } ] },
+    { "id": "t04", "chapter": "tower", "speaker": "mira", "shot": "mira", "show": "mira", "text": "Каэл, хватит! Директор уже поднимается сюда!", "next": "t05" },
+    { "id": "t05", "chapter": "tower", "speaker": "kael", "shot": "kael", "text": "Тогда закончим быстро.", "next": "t07" },
+    { "id": "t06", "chapter": "tower", "speaker": "fitil", "text": "Мы одни. Держись, сейчас будет дуэль!", "next": "t07" },
+    { "id": "t07", "chapter": "tower", "speaker": "fitil", "shot": "duel", "goal": "Победи Каэла в дуэли", "task": "duel", "text": "Смотри, какое заклинание он готовит, и отвечай нужным знаком!", "next": "t08" },
+    { "id": "t08", "chapter": "tower", "shot": "key", "cue": "key_drop", "text": "Каэл отлетает к парапету. Лунный ключ звенит о камни у твоих ног.", "next": "t09" },
+    { "id": "t09", "chapter": "tower", "branches": [ { "when": "read_book", "next": "t10" }, { "next": "t11" } ] },
+    {
+      "id": "t10", "chapter": "tower", "goal": "Реши судьбу ключа", "text": "Слово из книги само просится на язык. Ключ может стать твоим.",
+      "choices": [
+        { "text": "Вернуть ключ на алтарь", "next": "t11" },
+        { "text": "Произнести слово и забрать силу ключа", "next": "t15" }
+      ]
+    },
+    { "id": "t11", "chapter": "tower", "shot": "wide", "cue": "castle_light", "text": "Ключ встаёт на место. По замку одна за другой загораются свечи.", "next": "t12" },
+    { "id": "t12", "chapter": "tower", "branches": [ { "when": "mira_trust", "next": "t13" }, { "next": "t14" } ] },
+    { "id": "t13", "chapter": "tower", "speaker": "olvera", "shot": "olvera", "show": "olvera", "text": "Вы вдвоём спасли Вельмор. Мира, прости нас за подозрения.", "next": "e_keepers" },
+    { "id": "t14", "chapter": "tower", "speaker": "olvera", "shot": "olvera", "show": "olvera", "text": "Ключ на месте, замок спасён. Жаль только, что Миру утром отправят домой.", "next": "e_alone" },
+    { "id": "t15", "chapter": "tower", "shot": "wide", "cue": "shadow", "text": "Ключ вспыхивает фиолетовым и прирастает к ладони. Фитиль гаснет.", "next": "e_shadow" },
+    { "id": "e_keepers", "chapter": "tower", "ending": "keepers" },
+    { "id": "e_alone", "chapter": "tower", "ending": "alone" },
+    { "id": "e_shadow", "chapter": "tower", "ending": "shadow" }
+  ]
+}
