@@ -78,6 +78,7 @@ namespace LocationSystem
             progress[index] = 0f;
             Context.Shake(0.25f);
             Context.Burst(shelves[index].Center, new Color(0.6f, 0.75f, 1f));
+            Context.Sound("shelf_slide");
             Refresh();
 
             int count = 0;

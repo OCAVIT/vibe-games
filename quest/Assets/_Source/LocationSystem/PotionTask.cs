@@ -43,6 +43,8 @@ namespace LocationSystem
                 step++;
                 ShowBrew();
                 Context.Burst(surface, StageColor(step));
+                Context.Sound("potion_drop");
+                if (step == recipe.Length) Context.Sound("potion_done");
                 if (step == recipe.Length) Complete();
                 else Context.Toast($"{target.Label} в котле: {step} из {recipe.Length}");
                 return;
@@ -52,6 +54,7 @@ namespace LocationSystem
             ShowBrew();
             Context.Shake(0.5f);
             Context.Burst(surface, new Color(0.45f, 0.5f, 0.4f));
+            Context.Sound("potion_wrong");
             Context.Toast($"{target.Label}? Котёл фыркает дымом. Начни рецепт сначала");
         }
 

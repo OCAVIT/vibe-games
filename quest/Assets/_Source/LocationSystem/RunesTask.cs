@@ -42,6 +42,7 @@ namespace LocationSystem
             }
             if (revealed != null) revealed.SetActive(true);
             Context.Burst(runes.Center, new Color(0.75f, 0.7f, 1f));
+            Context.Sound("runes");
             Complete();
         }
 

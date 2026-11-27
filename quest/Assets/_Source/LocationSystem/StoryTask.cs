@@ -6,7 +6,7 @@ using UnityEngine;
 
 namespace LocationSystem
 {
-    // То, что задачам нужно от игры: флаги сюжета, камера, подсказки, короткие сообщения, таймер, тряска и вспышки.
+    // То, что задачам нужно от игры: флаги сюжета, камера, подсказки, короткие сообщения, таймер, тряска, вспышки и звуки.
     public interface IQuestContext
     {
         StoryState State { get; }
@@ -18,6 +18,8 @@ namespace LocationSystem
         void SetTimer(float fraction);
         void Shake(float strength);
         void Burst(Vector3 position, Color color);
+        // Звуковой эффект по имени клипа из Audio/Sfx.
+        void Sound(string id);
     }
 
     // Игровое действие внутри сцены: сюжет ждёт, пока игрок его выполнит.

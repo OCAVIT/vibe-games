@@ -22,6 +22,9 @@ namespace StorySystem
         public string id;
         public int number;
         public string title;
+        // Музыка и фоновый звук главы: имена клипов из Audio/Music и Audio/Ambience.
+        public string music;
+        public string ambience;
     }
 
     [Serializable]
@@ -38,6 +41,9 @@ namespace StorySystem
         public string id;
         public string title;
         public string text;
+        // Короткий звук на экране концовки и музыка под ним. Пустая музыка: тишина.
+        public string sound;
+        public string music;
     }
 
     [Serializable]
@@ -58,6 +64,9 @@ namespace StorySystem
         public string cue;
         // Персонажи, которые появляются в локации, через запятую.
         public string show;
+        // Звук из Audio/Sfx в начале узла и смена музыки с этого места.
+        public string sound;
+        public string music;
         // Флаги через запятую.
         public string sets;
         public string next;

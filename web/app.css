@@ -100,9 +100,9 @@ a.game:hover .cover img, a.game:focus-visible .cover img { transform: scale(1.05
 .tag, .badge { position: absolute; top: 14px; z-index: 1; padding: 5px 12px; border-radius: 999px; font-size: 13px; font-weight: 800; }
 .tag { left: 14px; background: rgba(18, 24, 38, 0.72); color: var(--text); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
 .badge { right: 14px; background: linear-gradient(#D6CCFF, #8B7BFF); color: #17123A; box-shadow: 0 4px 14px rgba(139, 123, 255, 0.45); }
-.info { position: relative; z-index: 1; display: flex; flex: 1; flex-direction: column; gap: 12px; margin-top: -18px; padding: 0 24px 24px; }
-.info h2 { margin: 0; font-size: 28px; font-weight: 900; line-height: 1.15; }
-.info p { margin: 0; color: var(--soft); }
+.game .info { position: relative; z-index: 1; display: flex; flex: 1; flex-direction: column; gap: 12px; margin-top: -18px; padding: 0 24px 24px; }
+.game .info h2 { margin: 0; font-size: 28px; font-weight: 900; line-height: 1.15; }
+.game .info p { margin: 0; color: var(--soft); }
 .keys { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 2px 0 6px; padding: 0; list-style: none; color: var(--soft); font-size: 14px; }
 .keys li { display: flex; align-items: center; gap: 4px; }
 .soon .keys li { padding: 3px 10px; border-radius: 999px; background: var(--panel-2); }
@@ -125,7 +125,7 @@ a.game:active .play { transform: translateY(3px); box-shadow: 0 2px 0 var(--acce
 @media (max-width: 560px) {
   .topbar { margin-bottom: 26px; }
   .who { display: none; }
-  .info { padding: 0 18px 20px; }
+  .game .info { padding: 0 18px 20px; }
 }
 
 footer { margin-top: 26px; color: #6B7486; font-size: 14px; }

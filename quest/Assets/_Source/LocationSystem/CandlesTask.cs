@@ -47,6 +47,7 @@ namespace LocationSystem
             }
 
             flames[index].Ignite();
+            Context.Sound("candle_ignite");
             Context.Burst(flames[index].transform.position, new Color(1f, 0.72f, 0.3f));
             int lit = 0;
             foreach (Flame flame in flames) if (flame.Lit) lit++;

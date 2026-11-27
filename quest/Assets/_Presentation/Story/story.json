@@ -1,10 +1,10 @@
 {
   "start": "h01",
   "chapters": [
-    { "id": "hall", "number": 1, "title": "Зал посвящения" },
-    { "id": "potions", "number": 2, "title": "Класс зелий" },
-    { "id": "library", "number": 3, "title": "Библиотека" },
-    { "id": "tower", "number": 4, "title": "Северная башня" }
+    { "id": "hall", "number": 1, "title": "Зал посвящения", "music": "music_title", "ambience": "amb_hall" },
+    { "id": "potions", "number": 2, "title": "Класс зелий", "music": "music_explore", "ambience": "amb_potions" },
+    { "id": "library", "number": 3, "title": "Библиотека", "music": "music_explore", "ambience": "amb_library" },
+    { "id": "tower", "number": 4, "title": "Северная башня", "music": "music_explore", "ambience": "amb_tower" }
   ],
   "characters": [
     { "id": "fitil", "name": "Фитиль", "color": "FFC83D" },
@@ -17,16 +17,22 @@
     {
       "id": "keepers",
       "title": "Хранители",
+      "sound": "ending_good",
+      "music": "music_end",
       "text": "Наутро Ольвера назвала тебя и Миру хранителями Лунного ключа. В Вельморе у тебя появился первый друг и первая тайна на двоих."
     },
     {
       "id": "alone",
       "title": "Одиночка",
+      "sound": "ending_good",
+      "music": "music_end",
       "text": "Замок снова дышит магией, на утреннем собрании тебе аплодируют. Только место Миры за столом пустует, и никто не знает, что она была ни при чём."
     },
     {
       "id": "shadow",
       "title": "Тень",
+      "sound": "ending_bad",
+      "music": "",
       "text": "Замок теперь слушается тебя. Но свечи горят холодным фиолетовым светом, ученики отводят глаза, а Фитиль больше не говорит ни слова."
     }
   ],
@@ -68,7 +74,7 @@
     { "id": "l04", "chapter": "library", "text": "Руны вспыхивают: «Ключ раскроет силу на вершине Северной башни. В полночь. К.»", "next": "l05" },
     { "id": "l05", "chapter": "library", "speaker": "fitil", "text": "К.? Каэл! Старшекурсник, который вечно сидит в запретной секции.", "next": "l06" },
     {
-      "id": "l06", "chapter": "library", "shot": "book", "goal": "Реши, что делать с книгой", "text": "На пюпитре лежит запретная книга. Она шепчет, что знает, как подчинить Лунный ключ.",
+      "id": "l06", "chapter": "library", "shot": "book", "sound": "book", "goal": "Реши, что делать с книгой", "text": "На пюпитре лежит запретная книга. Она шепчет, что знает, как подчинить Лунный ключ.",
       "choices": [
         { "text": "Прочитать книгу", "sets": "read_book", "next": "l07" },
         { "text": "Оставить книгу", "next": "l09" }
@@ -84,8 +90,8 @@
     { "id": "t04", "chapter": "tower", "speaker": "mira", "shot": "mira", "show": "mira", "text": "Каэл, хватит! Директор уже поднимается сюда!", "next": "t05" },
     { "id": "t05", "chapter": "tower", "speaker": "kael", "shot": "kael", "text": "Тогда закончим быстро.", "next": "t07" },
     { "id": "t06", "chapter": "tower", "speaker": "fitil", "text": "Мы одни. Держись, сейчас будет дуэль!", "next": "t07" },
-    { "id": "t07", "chapter": "tower", "speaker": "fitil", "shot": "duel", "goal": "Победи Каэла в дуэли", "task": "duel", "text": "Смотри, какое заклинание он готовит, и отвечай нужным знаком!", "next": "t08" },
-    { "id": "t08", "chapter": "tower", "shot": "key", "cue": "key_drop", "text": "Каэл отлетает к парапету. Лунный ключ звенит о камни у твоих ног.", "next": "t09" },
+    { "id": "t07", "chapter": "tower", "speaker": "fitil", "shot": "duel", "music": "music_duel", "goal": "Победи Каэла в дуэли", "task": "duel", "text": "Смотри, какое заклинание он готовит, и отвечай нужным знаком!", "next": "t08" },
+    { "id": "t08", "chapter": "tower", "shot": "key", "cue": "key_drop", "music": "music_title", "text": "Каэл отлетает к парапету. Лунный ключ звенит о камни у твоих ног.", "next": "t09" },
     { "id": "t09", "chapter": "tower", "branches": [ { "when": "read_book", "next": "t10" }, { "next": "t11" } ] },
     {
       "id": "t10", "chapter": "tower", "goal": "Реши судьбу ключа", "text": "Слово из книги само просится на язык. Ключ может стать твоим.",

@@ -3,39 +3,45 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, user-scalable=no, shrink-to-fit=yes">
-<meta name="theme-color" content="#121826">
-<title>{{{ PRODUCT_NAME }}}</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23E39B1B'/%3E%3Ccircle cx='16' cy='16' r='11' fill='%23FFD23F'/%3E%3Crect x='12.5' y='12.5' width='7' height='7' fill='%23FFF3B0' transform='rotate(45 16 16)'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#0B0A1E">
+<title>Лунный ключ</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%2315122B'/%3E%3Cpath d='M20 6a10 10 0 1 0 6 17A8 8 0 1 1 20 6z' fill='%23FFC83D'/%3E%3C/svg%3E">
 <style>
-  html, body { margin: 0; height: 100%; background: #121826; overflow: hidden; }
+  html, body { margin: 0; height: 100%; background: #0B0A1E; overflow: hidden; }
   #screen { position: fixed; inset: 0; }
   /* Игра на всё окно: интерфейс внутри Unity сам подстраивается под пропорции экрана. */
   #unity-canvas {
-    display: block; width: 100%; height: 100%; outline: none; background: #121826;
+    display: block; width: 100%; height: 100%; outline: none; background: #0B0A1E;
     touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
     -webkit-tap-highlight-color: transparent;
   }
   #loader {
-    position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px;
-    background: radial-gradient(circle at 50% 42%, #1F2738 0%, #121826 72%);
+    position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+    background: radial-gradient(circle at 50% 40%, #241F4A 0%, #15122B 46%, #0B0A1E 80%);
     color: #fff; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
-    transition: opacity 0.5s ease;
+    transition: opacity 0.6s ease;
   }
+  #moon {
+    width: 74px; height: 74px; border-radius: 50%; box-shadow: inset -18px 6px 0 0 #FFC83D; transform: rotate(-20deg);
+    filter: drop-shadow(0 0 18px rgba(255, 200, 61, 0.45)); animation: float 3.2s ease-in-out infinite;
+  }
+  @keyframes float { 50% { transform: rotate(-20deg) translateY(-8px); } }
   #title {
-    font-weight: 900; font-size: clamp(48px, 10vw, 104px); letter-spacing: 3px; line-height: 1;
-    background: linear-gradient(#FFE7A1, #FF8A3D); -webkit-background-clip: text; background-clip: text; color: transparent;
+    font-weight: 900; font-size: clamp(40px, 8vw, 84px); letter-spacing: 2px; line-height: 1;
+    background: linear-gradient(#FFF3C4, #FFC83D 55%, #E0963A); -webkit-background-clip: text; background-clip: text; color: transparent;
   }
-  #bar { width: min(64vw, 380px); height: 10px; border-radius: 999px; background: #2D374C; overflow: hidden; }
-  #fill { width: 0; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #FFC83D, #FF8A3D); transition: width 0.2s ease; }
-  #status { font-size: 15px; color: #AEB8CC; text-align: center; padding: 0 24px; }
-  /* Аккаунт в углу: возврат к выбору игры, кто вошёл и кнопка выхода. Не мешает счёту и монетам в верхних углах. */
+  #subtitle { margin-top: -6px; font-size: 15px; letter-spacing: 3px; text-transform: uppercase; color: #B9A6FF; }
+  #bar { width: min(64vw, 380px); height: 10px; border-radius: 999px; background: #2A2550; overflow: hidden; }
+  #fill { width: 0; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #B9A6FF, #FFC83D); transition: width 0.2s ease; }
+  #status { font-size: 15px; color: #AFA8D6; text-align: center; padding: 0 24px; }
+  /* Аккаунт в левом нижнем углу: возврат к выбору игры и выход. Сверху цель и меню, снизу по центру диалог. */
   #account {
-    position: absolute; right: 14px; bottom: 12px; display: none; align-items: center; gap: 10px;
-    padding: 6px 12px; border-radius: 999px; background: rgba(18, 24, 38, 0.72);
-    color: #AEB8CC; font: 13px system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    position: absolute; left: 14px; bottom: 12px; display: none; align-items: center; gap: 10px;
+    padding: 6px 12px; border-radius: 999px; background: rgba(21, 18, 43, 0.78);
+    color: #AFA8D6; font: 13px system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
   }
   #account button { border: 0; background: none; color: #FFC83D; font: inherit; cursor: pointer; padding: 0; text-decoration: underline; }
-  #account a { color: #FFC83D; font-weight: 700; text-decoration: none; padding-right: 10px; border-right: 1px solid #2D374C; }
+  #account a { color: #FFC83D; font-weight: 700; text-decoration: none; padding-right: 10px; border-right: 1px solid #3A3466; }
   #account a:hover { text-decoration: underline; }
 </style>
 </head>
@@ -43,11 +49,13 @@
 <div id="screen">
   <canvas id="unity-canvas" width={{{ WIDTH }}} height={{{ HEIGHT }}} tabindex="-1"></canvas>
   <div id="loader">
-    <div id="title">RUNNER</div>
+    <div id="moon"></div>
+    <div id="title">Лунный ключ</div>
+    <div id="subtitle">Школа магии Вельмор</div>
     <div id="bar"><div id="fill"></div></div>
     <div id="status">Проверяем вход…</div>
   </div>
-  <div id="account"><a href="../">← Все игры</a><span id="account-email"></span><button id="logout" type="button">Выйти</button></div>
+  <div id="account"><a href="../">← Все игры</a><button id="logout" type="button">Выйти</button></div>
 </div>
 <script src="../config.js"></script>
 <script src="../auth.js"></script>
@@ -72,8 +80,9 @@
 
   // Игра грузится только для вошедшего игрока. Без сессии страница уводит на вход и потом возвращает сюда.
   VibeAuth.requireSession("../").then((user) => {
-    document.getElementById("account-email").textContent = user.email;
-    document.getElementById("account").style.display = "flex";
+    const account = document.getElementById("account");
+    account.title = user.email;
+    account.style.display = "flex";
     status.textContent = "Загрузка…";
     startGame();
   }).catch((error) => {
@@ -103,7 +112,7 @@
     status.textContent = "Загрузка " + percent + "%";
   }).then(() => {
     loader.style.opacity = "0";
-    setTimeout(() => loader.remove(), 500);
+    setTimeout(() => loader.remove(), 600);
     canvas.focus();
   }).catch((message) => {
     status.textContent = "Игра не запустилась: " + message;

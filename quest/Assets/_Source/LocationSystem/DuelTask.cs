@@ -18,13 +18,14 @@ namespace LocationSystem
             public string Attack;
             public string Shape;
             public Color Color;
+            public string Sound;
         }
 
         static readonly Round[] Rounds =
         {
-            new Round { Counter = Spell.Shield, Attack = "Каэл бросает огненную искру!", Shape = "зигзаг", Color = new Color(1f, 0.45f, 0.18f) },
-            new Round { Counter = Spell.Light, Attack = "Каэл призывает тьму!", Shape = "круг", Color = new Color(0.5f, 0.3f, 1f) },
-            new Round { Counter = Spell.Push, Attack = "Каэл прячется за каменным щитом!", Shape = "черту", Color = new Color(0.75f, 0.72f, 0.68f) },
+            new Round { Counter = Spell.Shield, Attack = "Каэл бросает огненную искру!", Shape = "зигзаг", Color = new Color(1f, 0.45f, 0.18f), Sound = "duel_fire" },
+            new Round { Counter = Spell.Light, Attack = "Каэл призывает тьму!", Shape = "круг", Color = new Color(0.5f, 0.3f, 1f), Sound = "duel_dark" },
+            new Round { Counter = Spell.Push, Attack = "Каэл прячется за каменным щитом!", Shape = "черту", Color = new Color(0.75f, 0.72f, 0.68f), Sound = "duel_stone" },
         };
 
         [SerializeField] Character kael;
@@ -43,6 +44,7 @@ namespace LocationSystem
         float timeLeft;
         float pause = -1f;
         bool roundOpen;
+        int lastSecond;
 
         public override IReadOnlyList<Hotspot> Targets => Array.Empty<Hotspot>();
 
@@ -74,7 +76,9 @@ namespace LocationSystem
             Round current = Rounds[round];
             roundOpen = true;
             timeLeft = RoundTime;
+            lastSecond = Mathf.CeilToInt(timeLeft);
             Context.Toast(current.Attack);
+            Context.Sound(current.Sound);
             if (ally) Context.ShowHint(current.Counter, "Подсказка Миры", $"{SpellName(current.Counter)}: нарисуй {current.Shape}");
             if (kael != null) kael.Talk(0.8f);
         }
@@ -92,6 +96,13 @@ namespace LocationSystem
             if (!roundOpen) return;
 
             timeLeft -= Time.deltaTime;
+            // Последние три секунды тикают часы.
+            int second = Mathf.CeilToInt(timeLeft);
+            if (second < lastSecond)
+            {
+                lastSecond = second;
+                if (second <= 3 && second > 0) Context.Sound("timer_tick");
+            }
             float fraction = Mathf.Clamp01(timeLeft / RoundTime);
             Context.SetTimer(fraction);
             SetOrb(1f - fraction, Rounds[round].Color);
@@ -119,11 +130,13 @@ namespace LocationSystem
             if (round >= RoundCount)
             {
                 if (ally) Context.Toast("Мира бьёт «Толчком» по щиту Каэла!");
+                Context.Sound("duel_win");
                 SetOrb(0f, Color.white);
                 Complete();
                 return;
             }
             Context.Toast("Отбито!");
+            Context.Sound("duel_block");
             pause = 1.3f;
         }
 
@@ -133,6 +146,7 @@ namespace LocationSystem
             Context.SetTimer(-1f);
             Context.Shake(0.8f);
             Context.Toast(message);
+            Context.Sound("duel_hit");
             pause = 1.6f;
         }
 

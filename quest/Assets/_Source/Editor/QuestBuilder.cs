@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.IO;
 using AudioSystem;
 using CameraSystem;
@@ -18,13 +19,15 @@ using static BuildSystem.Parts;
 namespace BuildSystem
 {
     // Собирает квест из кода: настройки проекта, URP с пост-обработкой, свет, четыре локации, камеру с Фитилём,
-    // след заклинаний, искры, озвучку, интерфейс и сцену. Вместо моделей пока заглушки из примитивов.
+    // след заклинаний, искры, озвучку, музыку и звуки, интерфейс и сцену.
+    // Модели из Blockbench встают вместо заглушек из примитивов, если лежат в Models под тем же именем.
     public static class QuestBuilder
     {
         public const string ScenePath = Root + "/Scenes/Quest.unity";
         public const string StoryPath = Root + "/Story/story.json";
 
         const string RenderingFolder = Root + "/Rendering";
+        const string AudioFolder = Root + "/Audio";
         const string WebGLOutput = "../web/quest";
         const string BuildReportPath = "Builds/webgl-build.txt";
 
@@ -66,7 +69,7 @@ namespace BuildSystem
             Character fitil = MakeFitil(cameraObject.transform, view, out Light fitilGlow);
             SpellCaster caster = MakeCaster(cameraObject.transform, view);
             ParticleSystem burst = MakeBurst();
-            VoicePlayer voice = MakeVoice();
+            VoicePlayer voice = MakeAudio(out SoundBoard sounds, out MusicPlayer music);
             Location[] locations = LocationBuilder.BuildAll(fitilGlow.gameObject);
             QuestHud hud = QuestHudBuilder.Build();
             new GameObject("EventSystem", typeof(EventSystem), typeof(StandaloneInputModule));
@@ -79,6 +82,8 @@ namespace BuildSystem
             Set(flow, "caster", caster);
             Set(flow, "hud", hud);
             Set(flow, "voice", voice);
+            Set(flow, "sounds", sounds);
+            Set(flow, "music", music);
             Set(flow, "burst", burst);
 
             // Локация заставки уже стоит в кадре, остальные выключены: так сцена в редакторе выглядит как начало игры.
@@ -102,9 +107,61 @@ namespace BuildSystem
 
         static bool ValidateStory(TextAsset story)
         {
-            var problems = StoryGraph.Parse(story.text).Validate();
+            StoryGraph graph = StoryGraph.Parse(story.text);
+            var problems = graph.Validate();
+            problems.AddRange(MissingAudio(graph));
             foreach (string problem in problems) Debug.LogError($"[Story] {problem}");
             return problems.Count == 0;
+        }
+
+        // Музыка, фон и звуки из сюжета должны лежать в Audio, иначе в игре тишина там, где автор ждал звук.
+        static List<string> MissingAudio(StoryGraph graph)
+        {
+            var names = new HashSet<string>();
+            foreach (string folder in new[] { "Sfx", "Music", "Ambience" })
+            {
+                foreach (AudioClip clip in Clips(folder))
+                {
+                    names.Add(clip.name);
+                    int cut = clip.name.LastIndexOf('_');
+                    if (cut > 0 && int.TryParse(clip.name.Substring(cut + 1), out _)) names.Add(clip.name.Substring(0, cut));
+                }
+            }
+            var missing = new List<string>();
+            void Check(string id, string where)
+            {
+                if (!string.IsNullOrEmpty(id) && !names.Contains(id)) missing.Add($"{where}: нет звука {id} в {AudioFolder}");
+            }
+            foreach (StoryChapter chapter in graph.Chapters)
+            {
+                Check(chapter.music, "глава " + chapter.id);
+                Check(chapter.ambience, "глава " + chapter.id);
+            }
+            foreach (StoryEnding ending in graph.Endings)
+            {
+                Check(ending.sound, "концовка " + ending.id);
+                Check(ending.music, "концовка " + ending.id);
+            }
+            foreach (StoryNode node in graph.Nodes)
+            {
+                Check(node.sound, "узел " + node.id);
+                Check(node.music, "узел " + node.id);
+            }
+            return missing;
+        }
+
+        static AudioClip[] Clips(string folder)
+        {
+            var clips = new List<AudioClip>();
+            string path = $"{AudioFolder}/{folder}";
+            if (!AssetDatabase.IsValidFolder(path)) return clips.ToArray();
+            foreach (string guid in AssetDatabase.FindAssets("t:AudioClip", new[] { path }))
+            {
+                var clip = AssetDatabase.LoadAssetAtPath<AudioClip>(AssetDatabase.GUIDToAssetPath(guid));
+                if (clip != null) clips.Add(clip);
+            }
+            clips.Sort((a, b) => string.CompareOrdinal(a.name, b.name));
+            return clips.ToArray();
         }
 
         // WebGL-сборка прямо в web/quest: оттуда её раздают docker compose и GitHub Pages вместе со страницей входа.
@@ -322,7 +379,8 @@ namespace BuildSystem
             root.SetParent(cameraTransform, false);
             root.localPosition = new Vector3(-0.52f, 0.02f, 1f);
             root.localRotation = Quaternion.Euler(0f, 160f, 0f);
-            Set(root.gameObject.AddComponent<ViewportAnchor>(), "view", view);
+            var anchor = root.gameObject.AddComponent<ViewportAnchor>();
+            Set(anchor, "view", view);
             Material frame = Lit("Lantern Frame", Hex("3A2E22"), 0.4f);
             Material glass = Lit("Lantern Glass", Hex("FFB84D"), 0.6f, Hex("FF9A2E") * 1.7f);
             Material eye = Lit("Lantern Eye", Hex("1B1420"), 0.2f);
@@ -334,7 +392,14 @@ namespace BuildSystem
                 Part(m, PrimitiveType.Cube, "Ring", new Vector3(0f, 0.16f, 0f), new Vector3(0.05f, 0.05f, 0.012f), frame, null, false);
                 Part(m, PrimitiveType.Cube, "Eye L", new Vector3(-0.025f, 0.02f, 0.057f), new Vector3(0.018f, 0.03f, 0.004f), eye, null, false);
                 Part(m, PrimitiveType.Cube, "Eye R", new Vector3(0.025f, 0.02f, 0.057f), new Vector3(0.018f, 0.03f, 0.004f), eye, null, false);
-            });
+            }, glow: new[] { "FFB84D", "FFD27A" }, emission: 1.5f);
+            if (HasModel("Fitil"))
+            {
+                // Модель из Blockbench стоит на земле и высотой около метра: опускаем её на половину, чтобы фонарь висел центром в точке,
+                // и сообщаем якорю настоящую высоту для экранного размера.
+                model.localPosition = new Vector3(0f, -0.54f, 0f);
+                Set(anchor, "modelHeight", 1.08f);
+            }
             glow = new GameObject("Glow").AddComponent<Light>();
             glow.transform.SetParent(root, false);
             glow.type = LightType.Point;
@@ -409,14 +474,24 @@ namespace BuildSystem
             return particles;
         }
 
-        static VoicePlayer MakeVoice()
+        // Озвучка, звуки и музыка: клипы берутся из папок Audio/Voice, Audio/Sfx, Audio/Music и Audio/Ambience.
+        static VoicePlayer MakeAudio(out SoundBoard sounds, out MusicPlayer music)
         {
-            var go = new GameObject("Voice");
+            var go = new GameObject("Audio");
             var source = go.AddComponent<AudioSource>();
             source.playOnAwake = false;
             source.spatialBlend = 0f;
             var voice = go.AddComponent<VoicePlayer>();
             Set(voice, "source", source);
+            Set(voice, "lines", Clips("Voice"));
+
+            sounds = go.AddComponent<SoundBoard>();
+            Set(sounds, "clips", Clips("Sfx"));
+
+            music = go.AddComponent<MusicPlayer>();
+            Set(music, "tracks", Clips("Music"));
+            Set(music, "beds", Clips("Ambience"));
+            Set(music, "voice", voice);
             return voice;
         }
 

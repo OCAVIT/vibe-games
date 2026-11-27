@@ -90,12 +90,12 @@ namespace BuildSystem
             return Mathf.Clamp01(1f - r) * Mathf.Clamp01(1f - r);
         });
 
-        // Знаки заклинаний для подсказок: круг для «Света», черта со стрелкой для «Толчка», зигзаг для «Щита».
+        // Знаки заклинаний для подсказок: круг для «Света», прямая черта для «Толчка», зигзаг для «Щита».
+        // Значок повторяет то, что надо нарисовать: у черты нет стрелки, иначе её хочется нарисовать тоже.
         public static Sprite GlyphCircle => Make("Glyph Circle", 128, 128, Vector4.zero,
             (x, y) => Stroke(Mathf.Abs(Mathf.Sqrt((x - 64f) * (x - 64f) + (y - 64f) * (y - 64f)) - 42f)));
 
-        public static Sprite GlyphLine => Make("Glyph Line", 128, 128, Vector4.zero, (x, y) => Stroke(Mathf.Min(
-            Segment(x, y, 18f, 64f, 106f, 64f), Mathf.Min(Segment(x, y, 106f, 64f, 86f, 84f), Segment(x, y, 106f, 64f, 86f, 44f)))));
+        public static Sprite GlyphLine => Make("Glyph Line", 128, 128, Vector4.zero, (x, y) => Stroke(Segment(x, y, 16f, 64f, 112f, 64f)));
 
         public static Sprite GlyphZigzag => Make("Glyph Zigzag", 128, 128, Vector4.zero, (x, y) => Stroke(Mathf.Min(
             Segment(x, y, 24f, 96f, 104f, 96f), Mathf.Min(Segment(x, y, 104f, 96f, 24f, 32f), Segment(x, y, 24f, 32f, 104f, 32f)))));

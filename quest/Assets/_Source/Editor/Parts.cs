@@ -15,10 +15,15 @@ namespace BuildSystem
         public const string PrefabsFolder = Root + "/Prefabs";
         public const string ModelsFolder = Root + "/Models";
 
-        // Внешний вид префаба лежит в дочернем Model. Если в Models есть модель с именем префаба, она встаёт вместо заглушки.
+        // Внешний вид лежит в дочернем Model. Если в Models есть модель с этим именем, она встаёт вместо заглушки.
         // Неподвижная модель сливается в один меш, анимированная (keepHierarchy) остаётся деревом костей-групп.
-        // emission: насколько модель светится своими цветами палитры, например монета.
-        public static Transform AddModel(Transform root, string name, Action<Transform> placeholder, bool keepHierarchy = false, float emission = 0f)
+        // emission: модель светится своими цветами палитры, например ключ.
+        // glow: светятся только эти цвета палитры (стекло, угли, руны), остальное матовое.
+        // chunk: большие модели вроде комнат режутся на куски такого размера в метрах. У каждого куска свой набор
+        // ближних источников света: в Forward на объект их не больше восьми.
+        // hot: предмет для задачи, его подсветку задаёт Hotspot.
+        public static Transform AddModel(Transform root, string name, Action<Transform> placeholder, bool keepHierarchy = false, float emission = 0f,
+            string[] glow = null, float chunk = 0f, bool hot = false)
         {
             var model = new GameObject("Model").transform;
             model.SetParent(root, false);
@@ -29,7 +34,7 @@ namespace BuildSystem
                 return model;
             }
 
-            Material material = ModelMaterial(name, emission);
+            Material material = ModelMaterial(name, emission, glow, hot);
             if (keepHierarchy)
             {
                 var instance = (GameObject)PrefabUtility.InstantiatePrefab(asset);
@@ -38,7 +43,7 @@ namespace BuildSystem
             }
             else
             {
-                Merge(model, asset, name, material);
+                Merge(model, asset, name, material, chunk);
             }
             return model;
         }
@@ -46,64 +51,126 @@ namespace BuildSystem
         public static bool HasModel(string name) => FindModel(name) != null;
 
         // Blockbench отдаёт отдельный меш на каждую деталь. Детали сливаются в один меш с одним материалом палитры:
-        // один рендерер вместо сотни, что заметно для WebGL.
-        static void Merge(Transform model, GameObject asset, string name, Material material)
+        // один рендерер вместо сотни, что заметно для WebGL. С chunk детали сначала раскладываются по клеткам сетки.
+        static void Merge(Transform model, GameObject asset, string name, Material material, float chunk)
         {
             var instance = (GameObject)Object.Instantiate(asset);
-            var parts = new List<CombineInstance>();
-            int vertices = 0;
+            var groups = new SortedDictionary<string, List<CombineInstance>>(StringComparer.Ordinal);
+            var counts = new Dictionary<string, int>();
             foreach (MeshFilter filter in instance.GetComponentsInChildren<MeshFilter>())
             {
                 Mesh source = filter.sharedMesh;
                 if (source == null) continue;
-                vertices += source.vertexCount;
+                Matrix4x4 matrix = filter.transform.localToWorldMatrix;
+                string key = "";
+                if (chunk > 0f)
+                {
+                    Vector3 centre = matrix.MultiplyPoint3x4(source.bounds.center);
+                    key = $"{Mathf.FloorToInt(centre.x / chunk) + 50:000}_{Mathf.FloorToInt(centre.z / chunk) + 50:000}";
+                }
+                if (!groups.TryGetValue(key, out List<CombineInstance> parts)) groups[key] = parts = new List<CombineInstance>();
+                counts.TryGetValue(key, out int vertices);
+                counts[key] = vertices + source.vertexCount;
                 for (int sub = 0; sub < source.subMeshCount; sub++)
                 {
-                    parts.Add(new CombineInstance { mesh = source, subMeshIndex = sub, transform = filter.transform.localToWorldMatrix });
+                    parts.Add(new CombineInstance { mesh = source, subMeshIndex = sub, transform = matrix });
                 }
             }
-
-            var mesh = new Mesh
-            {
-                name = name,
-                indexFormat = vertices > 65000 ? UnityEngine.Rendering.IndexFormat.UInt32 : UnityEngine.Rendering.IndexFormat.UInt16
-            };
-            mesh.CombineMeshes(parts.ToArray(), true, true);
-            mesh.RecalculateBounds();
             Object.DestroyImmediate(instance);
 
             string folder = ModelsFolder + "/Merged";
             Directory.CreateDirectory(folder);
-            string path = $"{folder}/{name}.asset";
-            var existing = AssetDatabase.LoadAssetAtPath<Mesh>(path);
-            if (existing != null)
+            int index = 0;
+            foreach (KeyValuePair<string, List<CombineInstance>> group in groups)
             {
-                EditorUtility.CopySerialized(mesh, existing);
-                Object.DestroyImmediate(mesh);
-                mesh = existing;
-                EditorUtility.SetDirty(mesh);
+                string meshName = groups.Count == 1 ? name : $"{name} {++index}";
+                var mesh = new Mesh
+                {
+                    name = meshName,
+                    indexFormat = counts[group.Key] > 65000 ? UnityEngine.Rendering.IndexFormat.UInt32 : UnityEngine.Rendering.IndexFormat.UInt16
+                };
+                mesh.CombineMeshes(group.Value.ToArray(), true, true);
+                mesh.RecalculateBounds();
+
+                string path = $"{folder}/{meshName}.asset";
+                var existing = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+                if (existing != null)
+                {
+                    EditorUtility.CopySerialized(mesh, existing);
+                    Object.DestroyImmediate(mesh);
+                    mesh = existing;
+                    EditorUtility.SetDirty(mesh);
+                }
+                else
+                {
+                    AssetDatabase.CreateAsset(mesh, path);
+                }
+
+                var go = new GameObject(meshName, typeof(MeshFilter), typeof(MeshRenderer));
+                go.transform.SetParent(model, false);
+                go.GetComponent<MeshFilter>().sharedMesh = mesh;
+                go.GetComponent<MeshRenderer>().sharedMaterial = material;
+            }
+        }
+
+        // Материал URP на палитре модели: матовый, без бликов пластика.
+        static Material ModelMaterial(string name, float emission, string[] glow, bool hot)
+        {
+            var palette = AssetDatabase.LoadAssetAtPath<Texture2D>($"{ModelsFolder}/{name}.png");
+            string materialName = name + (hot ? " Hot" : "") + " Model";
+            Material material;
+            if (hot)
+            {
+                // Эмиссия включена и чёрная: свечение добавляет Hotspot через MaterialPropertyBlock.
+                material = Lit(materialName, Color.white, 0.12f, Color.black);
+                material.SetTexture("_EmissionMap", null);
+            }
+            else if (glow != null && glow.Length > 0)
+            {
+                material = Lit(materialName, Color.white, 0.12f, Color.white * (emission > 0f ? emission : 1.6f));
+                material.SetTexture("_EmissionMap", GlowMask(name, glow));
             }
             else
             {
-                AssetDatabase.CreateAsset(mesh, path);
+                material = Lit(materialName, Color.white, 0.12f, emission > 0f ? Color.white * emission : (Color?)null);
+                material.SetTexture("_EmissionMap", emission > 0f ? palette : null);
             }
-
-            var go = new GameObject(name, typeof(MeshFilter), typeof(MeshRenderer));
-            go.transform.SetParent(model, false);
-            go.GetComponent<MeshFilter>().sharedMesh = mesh;
-            go.GetComponent<MeshRenderer>().sharedMaterial = material;
-        }
-
-        // Материал URP на палитре модели: матовый, без бликов пластика, при желании светится своими цветами.
-        static Material ModelMaterial(string name, float emission)
-        {
-            var palette = AssetDatabase.LoadAssetAtPath<Texture2D>($"{ModelsFolder}/{name}.png");
-            Material material = Lit(name + " Model", Color.white, 0.12f, emission > 0f ? Color.white * emission : (Color?)null);
             material.SetTexture("_BaseMap", palette);
             material.SetTexture("_MainTex", palette);
-            if (emission > 0f) material.SetTexture("_EmissionMap", palette);
             EditorUtility.SetDirty(material);
             return material;
+        }
+
+        // Карта свечения из палитры: клетки нужных цветов остаются, остальные чёрные.
+        static Texture2D GlowMask(string name, string[] glow)
+        {
+            var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            texture.LoadImage(File.ReadAllBytes($"{ModelsFolder}/{name}.png"));
+            var wanted = new List<Color32>();
+            foreach (string hex in glow) wanted.Add(Hex(hex));
+            Color32[] pixels = texture.GetPixels32();
+            for (int i = 0; i < pixels.Length; i++)
+            {
+                Color32 p = pixels[i];
+                bool keep = false;
+                foreach (Color32 w in wanted)
+                {
+                    if (Mathf.Abs(p.r - w.r) <= 2 && Mathf.Abs(p.g - w.g) <= 2 && Mathf.Abs(p.b - w.b) <= 2)
+                    {
+                        keep = true;
+                        break;
+                    }
+                }
+                if (!keep) pixels[i] = new Color32(0, 0, 0, 255);
+            }
+            texture.SetPixels32(pixels);
+            string folder = ModelsFolder + "/Glow";
+            Directory.CreateDirectory(folder);
+            string path = $"{folder}/{name}_Glow.png";
+            File.WriteAllBytes(path, texture.EncodeToPNG());
+            Object.DestroyImmediate(texture);
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
+            return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
         }
 
         static GameObject FindModel(string name)
