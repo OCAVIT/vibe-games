@@ -88,7 +88,7 @@ namespace RunnerTests.EditMode
         public void CoinsNeverTouchObstacles([Values(7, 8, 9)] int seed)
         {
             Plan(seed, 1200, out List<ObstaclePlacement> obstacles, out List<CoinPlacement> coins, out _);
-            Assert.Greater(coins.Count, 2000, "Монеты должны появляться регулярно");
+            Assert.Greater(coins.Count, 1000, "Монеты должны появляться регулярно");
 
             foreach (CoinPlacement coin in coins)
             {
@@ -123,6 +123,30 @@ namespace RunnerTests.EditMode
             Assert.Greater(between, 0.1f, "Часть монет лежит между полосами: переходы и волны");
             Assert.Greater(high, 0.05f, "Часть монет висит в воздухе: дуги прыжков");
             Assert.Greater(low, 0.01f, "Часть монет лежит низко под перекладинами");
+        }
+
+        [Test]
+        public void CoinChainsStayShort()
+        {
+            Plan(31, 800, out _, out List<CoinPlacement> coins, out _);
+            int longest = 0;
+            int chain = 0;
+            for (int i = 0; i < coins.Count; i++)
+            {
+                bool continues = i > 0 && Mathf.Abs(coins[i].Z - coins[i - 1].Z) < 2.2f && Mathf.Abs(coins[i].X - coins[i - 1].X) < 2.6f;
+                chain = continues ? chain + 1 : 1;
+                longest = Mathf.Max(longest, chain);
+            }
+            Assert.LessOrEqual(longest, 12, "Цепочка монет длиннее 12 монет");
+        }
+
+        [Test]
+        public void CoinsAreNotEverywhere()
+        {
+            Plan(32, 800, out _, out List<CoinPlacement> coins, out _);
+            float perHundredMeters = coins.Count / (planner.NextZ - track.safeStart) * 100f;
+            Assert.Less(perHundredMeters, 30f, "Монет слишком много");
+            Assert.Greater(perHundredMeters, 6f, "Монеты должны встречаться регулярно");
         }
 
         [Test]

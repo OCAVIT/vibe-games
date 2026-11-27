@@ -24,8 +24,8 @@ namespace TrackSystem
         [Tooltip("Ближе этого ряды не ставятся даже на малой скорости, м")]
         public float minGap = 12f;
 
-        [Range(0f, 1f), Tooltip("Вероятность цепочки монет перед рядом")]
-        public float coinChance = 0.7f;
+        [Range(0f, 1f), Tooltip("Вероятность, что у шаблона будет фигура из монет. Больше: монет чаще")]
+        public float coinChance = 0.5f;
 
         [Tooltip("Шаг между монетами в цепочке, м")]
         public float coinSpacing = 1.6f;

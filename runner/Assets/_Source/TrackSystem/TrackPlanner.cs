@@ -70,6 +70,9 @@ namespace TrackSystem
         }
 
         const int MaxRows = 6;
+        // Самая длинная цепочка монет в одной фигуре. Змейка через слалом может быть чуть длиннее из-за перехода между полосами.
+        const int MaxChain = 7;
+        const float ShapeGap = 3f;
         const float CoinRadius = 0.35f;
         const float ObstacleHalfWidth = 1.15f;
         const float LowCoinHeight = 0.45f;
@@ -199,9 +202,15 @@ namespace TrackSystem
             }
             Row(z);
 
+            // Монеты не у каждого ряда, и только одна короткая фигура: дуга, низкая цепочка или подводка к проходимой полосе.
             int coinRowLane = PassableLane(0, coinLane);
-            LeadIn(RowShapeStart(0, coinRowLane), coinRowLane);
-            ThroughRow(0, coinRowLane);
+            if (random.NextDouble() < track.coinChance)
+            {
+                bool free = rowCells[0][coinRowLane] == Cell.Free;
+                if (free && random.NextDouble() < 0.6) LeadIn(RowShapeStart(0, coinRowLane), coinRowLane);
+                else ThroughRow(0, coinRowLane);
+            }
+            coinCursor = Mathf.Max(coinCursor, z + 3f);
             return z;
         }
 
@@ -225,22 +234,17 @@ namespace TrackSystem
                 Row(rowAt);
             }
 
-            // Змейка из монет: через свободную полосу ряда и плавно к свободной полосе следующего.
-            float from = rowZ[0] - 2.4f;
-            LeadIn(from, openLanes[0]);
-            for (int i = 0; i < rows; i++)
+            // Короткая змейка из монет на одном переходе: через проём в стенах и плавно к проёму следующего ряда.
+            if (random.NextDouble() < track.coinChance + 0.2)
             {
+                int segment = random.Next(rows - 1);
+                float x = lanes.X(openLanes[segment]);
                 shape.Clear();
-                float x = lanes.X(openLanes[i]);
-                float last = AddLine(x, from, rowZ[i] + 1.6f, track.coinHeight);
-                if (i + 1 < rows)
-                {
-                    last = AddSwitch(x, lanes.X(openLanes[i + 1]), Mathf.Max(last + track.coinSpacing, rowZ[i] + 3.2f), rowZ[i + 1] - 2.6f);
-                    from = last + track.coinSpacing;
-                }
-                CommitShape();
+                float last = AddLine(x, rowZ[segment] - 1.6f, rowZ[segment] + 1.6f, track.coinHeight);
+                AddSwitch(x, lanes.X(openLanes[segment + 1]), Mathf.Max(last + track.coinSpacing, rowZ[segment] + 3.2f),
+                    Mathf.Min(rowZ[segment + 1] - 2.6f, last + track.coinSpacing * MaxChain));
+                if (CommitShape()) coinLane = openLanes[segment + 1];
             }
-            coinLane = openLanes[rows - 1];
             coinCursor = Mathf.Max(coinCursor, rowZ[rows - 1] + 3f);
             return rowZ[rows - 1];
         }
@@ -264,24 +268,11 @@ namespace TrackSystem
                 Row(innerZ);
             }
 
-            // Цепочка монет по коридору: дуги над барьерами, низко под перекладинами.
-            float cursor = z - 2.4f;
-            LeadIn(cursor, middle);
-            float x = lanes.X(middle);
-            shape.Clear();
-            for (int i = 1; i < rowCount; i++)
+            // В коридоре монеты только у препятствий: дуга над барьером, низкая цепочка под перекладиной.
+            if (random.NextDouble() < track.coinChance + 0.1)
             {
-                float obstacleZ = rowZ[i];
-                bool hurdle = rowCells[i][middle] == Cell.Hurdle;
-                float half = hurdle ? ArcHalfLength() : 1.6f;
-                AddLine(x, cursor, obstacleZ - half - 0.8f, track.coinHeight);
-                if (hurdle) AddArc(x, obstacleZ + lengthOf(ObstacleKind.Hurdle) * 0.5f);
-                else AddLine(x, obstacleZ - 1.4f, obstacleZ + 1.8f, LowCoinHeight);
-                cursor = obstacleZ + half + 1.2f;
+                for (int i = 1; i < rowCount; i++) ThroughRow(i, middle);
             }
-            AddLine(x, cursor, trainEnd - 1f, track.coinHeight);
-            CommitShape();
-
             coinLane = middle;
             coinCursor = Mathf.Max(coinCursor, trainEnd);
             return Mathf.Max(rowZ[rowCount - 1], z + lengthOf(ObstacleKind.Train) * 0.5f);
@@ -302,37 +293,36 @@ namespace TrackSystem
                 Row(end);
             }
 
-            int coinRowLane = PassableLane(0, random.Next(lanes.count));
-            LeadIn(RowShapeStart(0, coinRowLane), coinRowLane);
-            for (int i = 0; i < rowCount; i++) ThroughRow(i, coinRowLane);
+            if (random.NextDouble() < track.coinChance)
+            {
+                int coinRowLane = PassableLane(0, random.Next(lanes.count));
+                ThroughRow(random.Next(rowCount), coinRowLane);
+            }
+            coinCursor = Mathf.Max(coinCursor, end + 3f);
             return end;
         }
 
+        // Передышка без препятствий. Иногда здесь одна фигура: изгиб через все полосы или дуга в воздухе, за которой нужно прыгнуть.
         float Breather(float z)
         {
             float length = Mathf.Max(24f, speed * 1.7f);
-            float start = Mathf.Max(coinCursor, z - 6f);
+            float start = Mathf.Max(coinCursor, z - 6f) + track.coinSpacing;
             float end = z + length;
 
-            shape.Clear();
-            if (random.NextDouble() < 0.6)
-            {
-                AddSine(start, end);
-            }
-            else
-            {
-                // Монеты в воздухе: за ними нужно прыгать.
-                int lane = random.Next(lanes.count);
-                float half = ArcHalfLength();
-                float x = lanes.X(lane);
-                for (float center = start + half + 2f; center + half < end; center += half * 2f + 4f) AddArc(x, center);
-                coinLane = lane;
-            }
-            if (!CommitShape())
+            if (random.NextDouble() < track.coinChance + 0.1)
             {
                 shape.Clear();
-                AddLine(lanes.X(lanes.Middle), start, end, track.coinHeight);
-                if (CommitShape()) coinLane = lanes.Middle;
+                if (random.NextDouble() < 0.5)
+                {
+                    AddSine(start, Mathf.Min(end, start + track.coinSpacing * (MaxChain + 3)));
+                }
+                else
+                {
+                    int lane = random.Next(lanes.count);
+                    AddArc(lanes.X(lane), start + ArcHalfLength() + 2f);
+                    coinLane = lane;
+                }
+                CommitShape();
             }
             coinCursor = Mathf.Max(coinCursor, end);
             return z + length * 0.6f;
@@ -451,45 +441,31 @@ namespace TrackSystem
 
         // Подводка к ряду: цепочка от места, где кончились прошлые монеты, к проходимой полосе ряда.
         // Если полоса другая, цепочка плавно перетекает на неё и подсказывает, куда уходить.
-        // Заканчивается за шаг до shapeStart, где начинаются монеты самого ряда.
+        // Цепочка короткая, от 4 до MaxChain монет, и заканчивается за шаг до shapeStart.
         void LeadIn(float shapeStart, int targetLane)
         {
             float end = shapeStart - track.coinSpacing;
-            float start = Mathf.Max(coinCursor, end - 26f);
-            if (end - start < 6f || random.NextDouble() > track.coinChance)
-            {
-                coinLane = targetLane;
-                return;
-            }
-
+            int count = 4 + random.Next(MaxChain - 3);
+            float start = Mathf.Max(coinCursor, end - track.coinSpacing * (count - 1));
             float target = lanes.X(targetLane);
-            shape.Clear();
-            if (coinLane != targetLane && random.NextDouble() < 0.85)
-            {
-                AddSwitch(lanes.X(coinLane), target, start, end);
-            }
-            else
-            {
-                int count = 5 + random.Next(5);
-                AddLine(target, Mathf.Max(start, end - track.coinSpacing * (count - 1)), end, track.coinHeight);
-            }
-
-            if (!CommitShape())
-            {
-                shape.Clear();
-                AddLine(target, Mathf.Max(start, end - track.coinSpacing * 5f), end, track.coinHeight);
-                CommitShape();
-            }
+            int from = coinLane;
             coinLane = targetLane;
+            if (end - start < track.coinSpacing * 2.5f) return;
+
+            shape.Clear();
+            if (from != targetLane) AddSwitch(lanes.X(from), target, start, end);
+            else AddLine(target, start, end, track.coinHeight);
+            if (CommitShape()) return;
+
+            shape.Clear();
+            AddLine(target, Mathf.Max(start, end - track.coinSpacing * 3f), end, track.coinHeight);
+            CommitShape();
         }
 
         // Монеты на самом ряду: дуга над барьером, низкая цепочка под перекладиной, короткая цепочка через пустую полосу.
         void ThroughRow(int row, int lane)
         {
             float z = rowZ[row];
-            coinCursor = Mathf.Max(coinCursor, z + 3f);
-            if (random.NextDouble() > track.coinChance + 0.1) return;
-
             float x = lanes.X(lane);
             shape.Clear();
             switch (rowCells[row][lane])
@@ -501,12 +477,13 @@ namespace TrackSystem
                     AddLine(x, z - 1.4f, z + 1.8f, LowCoinHeight);
                     break;
                 case Cell.Free:
-                    AddLine(x, z - 2.4f, z + 4f, track.coinHeight);
+                    AddLine(x, z - 2.4f, z + 2.4f, track.coinHeight);
                     break;
                 default:
                     return;
             }
             if (CommitShape()) coinLane = lane;
+            coinCursor = Mathf.Max(coinCursor, z + 3f);
         }
 
         // Откуда начинаются монеты ряда на этой полосе: у дуги раньше, у низкой цепочки и пустой полосы ближе к ряду.
@@ -523,11 +500,11 @@ namespace TrackSystem
 
         float ArcHalfLength() => speed * jumpDuration * 0.5f * 0.85f;
 
-        // Дуга по траектории прыжка: если прыгнуть вовремя, монеты собираются сами.
+        // Дуга по траектории прыжка: если прыгнуть вовремя, монеты собираются сами. 5 или 7 монет, на большой скорости реже.
         void AddArc(float x, float centerZ)
         {
             float half = ArcHalfLength();
-            int count = Mathf.Max(5, Mathf.RoundToInt(half * 2f / track.coinSpacing)) | 1;
+            int count = Mathf.Clamp(Mathf.RoundToInt(half * 2f / 2f), 5, MaxChain) | 1;
             for (int i = 0; i < count; i++)
             {
                 float u = i / (float)(count - 1) * 2f - 1f;
@@ -575,10 +552,12 @@ namespace TrackSystem
             }
         }
 
-        // Фигура ставится целиком, только если ни одна монета не задевает препятствие.
+        // Фигура ставится целиком, только если ни одна монета не задевает препятствие
+        // и она не прилипает к предыдущей фигуре: между ними остаётся разрыв не меньше ShapeGap шагов.
         bool CommitShape()
         {
             if (shape.Count == 0) return false;
+            if (shape[0].Z < coinCursor - 0.01f) return false;
             foreach (CoinPlacement coin in shape)
             {
                 if (!IsClear(coin)) return false;
@@ -589,7 +568,7 @@ namespace TrackSystem
                 coins.Add(coin);
                 last = Mathf.Max(last, coin.Z);
             }
-            coinCursor = last + track.coinSpacing;
+            coinCursor = last + track.coinSpacing * ShapeGap;
             return true;
         }
 
