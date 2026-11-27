@@ -28,13 +28,15 @@
   #bar { width: min(64vw, 380px); height: 10px; border-radius: 999px; background: #2D374C; overflow: hidden; }
   #fill { width: 0; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #FFC83D, #FF8A3D); transition: width 0.2s ease; }
   #status { font-size: 15px; color: #AEB8CC; text-align: center; padding: 0 24px; }
-  /* Аккаунт в углу: кто вошёл и кнопка выхода. Не мешает счёту и монетам в верхних углах. */
+  /* Аккаунт в углу: возврат к выбору игры, кто вошёл и кнопка выхода. Не мешает счёту и монетам в верхних углах. */
   #account {
     position: absolute; right: 14px; bottom: 12px; display: none; align-items: center; gap: 10px;
     padding: 6px 12px; border-radius: 999px; background: rgba(18, 24, 38, 0.72);
     color: #AEB8CC; font: 13px system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
   }
   #account button { border: 0; background: none; color: #FFC83D; font: inherit; cursor: pointer; padding: 0; text-decoration: underline; }
+  #account a { color: #FFC83D; font-weight: 700; text-decoration: none; padding-right: 10px; border-right: 1px solid #2D374C; }
+  #account a:hover { text-decoration: underline; }
 </style>
 </head>
 <body>
@@ -45,7 +47,7 @@
     <div id="bar"><div id="fill"></div></div>
     <div id="status">Проверяем вход…</div>
   </div>
-  <div id="account"><span id="account-email"></span><button id="logout" type="button">Выйти</button></div>
+  <div id="account"><a href="../">← Все игры</a><span id="account-email"></span><button id="logout" type="button">Выйти</button></div>
 </div>
 <script src="../config.js"></script>
 <script src="../auth.js"></script>

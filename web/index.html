@@ -10,8 +10,10 @@
 </head>
 <body>
 <main>
-  <h1>vibe-games</h1>
-  <p class="lead">Две небольшие веб-игры на Unity. Войдите по email, чтобы играть.</p>
+  <header class="intro">
+    <h1>vibe-games</h1>
+    <p class="lead">Две небольшие веб-игры на Unity. Войдите по email, чтобы играть.</p>
+  </header>
 
   <section id="email-step" class="card login hidden">
     <h2>Вход</h2>
@@ -40,20 +42,53 @@
   </section>
 
   <section id="games-step" class="hidden">
-    <div class="card account">
-      <div class="who">Вы вошли как <b id="who"></b></div>
-      <button id="logout" class="link" type="button">Выйти</button>
-    </div>
+    <header class="topbar">
+      <div class="brand">vibe-games</div>
+      <div class="account">
+        <span id="avatar" class="avatar" aria-hidden="true"></span>
+        <span id="who" class="who"></span>
+        <button id="logout" class="ghost" type="button">Выйти</button>
+      </div>
+    </header>
+
+    <h1 class="pick-title">Во что сыграем?</h1>
+    <p class="lead">Обе игры работают прямо в браузере, ничего устанавливать не нужно.</p>
+
     <div class="games">
-      <a class="card game" href="runner/">
-        <h2>Раннер</h2>
-        <p>Беги по городу, уворачивайся от трамваев и барьеров, собирай монеты.</p>
-        <span class="action">Играть</span>
+      <a class="game" href="runner/" aria-label="Раннер: играть">
+        <div class="cover">
+          <img src="assets/runner-cover.webp" width="1200" height="675" alt="">
+          <span class="tag">3D · раннер</span>
+        </div>
+        <div class="info">
+          <h2>Раннер</h2>
+          <p>Беги по городу, уворачивайся от трамваев, барьеров и стен, собирай монеты. Скорость постепенно растёт.</p>
+          <ul class="keys" aria-label="Управление">
+            <li><kbd>←</kbd><kbd>→</kbd> полоса</li>
+            <li><kbd>↑</kbd> прыжок</li>
+            <li><kbd>↓</kbd> подкат</li>
+            <li>на телефоне свайпы</li>
+          </ul>
+          <span class="play">Играть</span>
+        </div>
       </a>
-      <div class="card game soon">
-        <h2>Сюжетная игра</h2>
-        <p>Короткая история о школе магии в 3D.</p>
-        <span class="action">Скоро</span>
+
+      <!-- Когда сюжетная игра будет готова: div заменить на <a class="game" href="quest/" aria-label="Школа магии: играть">, убрать класс soon и бейдж. -->
+      <div class="game soon">
+        <div class="cover">
+          <img src="assets/quest-cover.svg" width="1200" height="675" alt="">
+          <span class="tag">3D · сюжет</span>
+          <span class="badge">Скоро</span>
+        </div>
+        <div class="info">
+          <h2>Школа магии</h2>
+          <p>Короткая история в нескольких сценах: заклинания, зелья и поиск артефакта. Решения по пути меняют финал.</p>
+          <ul class="keys">
+            <li>3-5 сцен</li>
+            <li>выбор меняет финал</li>
+          </ul>
+          <span class="play">В разработке</span>
+        </div>
       </div>
     </div>
   </section>
@@ -71,6 +106,14 @@
 
   function show(name) {
     for (const [key, element] of Object.entries(steps)) element.classList.toggle("hidden", key !== name);
+    document.body.dataset.step = name;
+    document.title = name === "games" ? "vibe-games: выбор игры" : "vibe-games: вход";
+  }
+
+  function showGames(userEmail) {
+    $("who").textContent = userEmail;
+    $("avatar").textContent = userEmail.charAt(0);
+    show("games");
   }
 
   function say(target, text, kind = "error") {
@@ -91,8 +134,7 @@
       location.replace(next);
       return;
     }
-    $("who").textContent = user.email;
-    show("games");
+    showGames(user.email);
   }
 
   function startResendCountdown(seconds) {
@@ -199,6 +241,10 @@
       show("email");
       return;
     }
+    // Выбор игры показываем сразу по сохранённому email, а сессию проверяем в фоне:
+    // после сна сервера проверка может занять до минуты.
+    const remembered = VibeAuth.storedEmail();
+    if (remembered && !nextUrl()) showGames(remembered);
     try {
       enterGames(await VibeAuth.me());
     } catch (error) {
