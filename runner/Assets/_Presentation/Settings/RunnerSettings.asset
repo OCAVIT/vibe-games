@@ -1,0 +1,45 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7cdd6e3998e54374a8adc50892da2124, type: 3}
+  m_Name: RunnerSettings
+  m_EditorClassIdentifier: Runner::GameSystem.RunnerSettings
+  lanes:
+    count: 3
+    width: 2.5
+  speed:
+    start: 11
+    max: 24
+    acceleration: 0.2
+  move:
+    laneChangeTime: 0.13
+    jumpHeight: 1.5
+    jumpDuration: 0.6
+    fastDropSpeed: 20
+    slideDuration: 0.7
+    inputBuffer: 0.15
+    stumbleCooldown: 0.4
+    width: 0.8
+    depth: 0.6
+    standHeight: 1.7
+    slideHeight: 0.75
+  track:
+    safeStart: 45
+    spawnAhead: 150
+    despawnBehind: 25
+    startGapTime: 1.45
+    minGapTime: 0.75
+    minGap: 12
+    coinChance: 0.7
+    coinSpacing: 1.6
+    coinHeight: 0.9
+  score:
+    coinValue: 10
