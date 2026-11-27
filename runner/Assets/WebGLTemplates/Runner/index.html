@@ -28,6 +28,13 @@
   #bar { width: min(64vw, 380px); height: 10px; border-radius: 999px; background: #2D374C; overflow: hidden; }
   #fill { width: 0; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #FFC83D, #FF8A3D); transition: width 0.2s ease; }
   #status { font-size: 15px; color: #AEB8CC; text-align: center; padding: 0 24px; }
+  /* Аккаунт в углу: кто вошёл и кнопка выхода. Не мешает счёту и монетам в верхних углах. */
+  #account {
+    position: absolute; right: 14px; bottom: 12px; display: none; align-items: center; gap: 10px;
+    padding: 6px 12px; border-radius: 999px; background: rgba(18, 24, 38, 0.72);
+    color: #AEB8CC; font: 13px system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  }
+  #account button { border: 0; background: none; color: #FFC83D; font: inherit; cursor: pointer; padding: 0; text-decoration: underline; }
 </style>
 </head>
 <body>
@@ -36,9 +43,12 @@
   <div id="loader">
     <div id="title">RUNNER</div>
     <div id="bar"><div id="fill"></div></div>
-    <div id="status">Загрузка…</div>
+    <div id="status">Проверяем вход…</div>
   </div>
+  <div id="account"><span id="account-email"></span><button id="logout" type="button">Выйти</button></div>
 </div>
+<script src="../config.js"></script>
+<script src="../auth.js"></script>
 <script src="Build/{{{ LOADER_FILENAME }}}"></script>
 <script>
   const canvas = document.getElementById("unity-canvas");
@@ -49,6 +59,26 @@
   // Клавиатура работает, только когда холст в фокусе: возвращаем его по любому касанию.
   canvas.addEventListener("pointerdown", () => canvas.focus());
 
+  document.getElementById("logout").addEventListener("click", async () => {
+    await VibeAuth.logout();
+    location.href = "../";
+  });
+
+  VibeAuth.onSlowRequest((slow) => {
+    if (slow) status.textContent = "Сервер входа просыпается, это может занять до минуты…";
+  });
+
+  // Игра грузится только для вошедшего игрока. Без сессии страница уводит на вход и потом возвращает сюда.
+  VibeAuth.requireSession("../").then((user) => {
+    document.getElementById("account-email").textContent = user.email;
+    document.getElementById("account").style.display = "flex";
+    status.textContent = "Загрузка…";
+    startGame();
+  }).catch((error) => {
+    status.textContent = "Не удалось проверить вход: " + error.message;
+  });
+
+  function startGame() {
   createUnityInstance(canvas, {
     arguments: [],
     dataUrl: "Build/{{{ DATA_FILENAME }}}",
@@ -76,6 +106,7 @@
   }).catch((message) => {
     status.textContent = "Игра не запустилась: " + message;
   });
+  }
 </script>
 </body>
 </html>

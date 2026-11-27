@@ -111,7 +111,8 @@ namespace BuildSystem
             Debug.Log($"[RunnerBuilder] Scene saved: {ScenePath}");
         }
 
-        // WebGL-сборка в Builds/WebGL. Итог пишется ещё и в Builds/webgl-build.txt: по нему видно, что сборка закончилась.
+        // WebGL-сборка прямо в web/runner: оттуда её раздают docker compose и GitHub Pages вместе со страницей входа.
+        // Итог пишется ещё и в Builds/webgl-build.txt: по нему видно, что сборка закончилась.
         [MenuItem("Runner/Build WebGL", priority = 20)]
         public static void BuildWebGL()
         {
@@ -132,7 +133,7 @@ namespace BuildSystem
             if (Application.isBatchMode && summary.result != UnityEditor.Build.Reporting.BuildResult.Succeeded) EditorApplication.Exit(1);
         }
 
-        const string WebGLOutput = "Builds/WebGL";
+        const string WebGLOutput = "../web/runner";
         const string BuildReportPath = "Builds/webgl-build.txt";
 
         // ---------- Настройки проекта ----------

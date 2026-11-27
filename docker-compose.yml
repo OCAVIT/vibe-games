@@ -1,0 +1,50 @@
+# Локальный запуск: cp .env.example .env, заполнить SECRET_KEY, затем docker compose up -d
+#   игры и вход   http://localhost:8080
+#   API           http://localhost:8000  (документация: /docs)
+#   письма        http://localhost:8025  (Mailpit ловит все письма с кодами)
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: vibe
+      POSTGRES_USER: vibe
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-vibe}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vibe -d vibe"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  mailpit:
+    image: axllent/mailpit:v1.21
+    ports:
+      - "8025:8025"
+
+  backend:
+    build: ./backend
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://vibe:${POSTGRES_PASSWORD:-vibe}@db:5432/vibe
+    depends_on:
+      db:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    ports:
+      - "8000:8000"
+
+  web:
+    image: nginx:1.27-alpine
+    volumes:
+      - ./web:/usr/share/nginx/html:ro
+      # Локально страница ходит в API на localhost:8000, в публичной версии в адрес из web/config.js.
+      - ./web/config.local.js:/usr/share/nginx/html/config.js:ro
+    ports:
+      - "8080:80"
+    depends_on:
+      - backend
+
+volumes:
+  db-data:

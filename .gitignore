@@ -5,3 +5,9 @@ desktop.ini
 
 # Secrets stay local
 .env
+
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+*.db

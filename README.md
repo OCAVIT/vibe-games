@@ -5,8 +5,97 @@
 | Часть | Папка | Состояние |
 |---|---|---|
 | Бесконечный раннер | [runner](runner) | готов, **[играть в браузере](https://ocavit.github.io/vibe-games/runner/)** |
+| Вход по коду из письма: Python-бэкенд | [backend](backend) | готов, публичный адрес на Render |
+| Страница входа и игры для браузера | [web](web) | готова |
 | Сюжетная игра | `quest` | впереди |
-| Python-бэкенд входа по коду из письма | `backend` | впереди |
+
+## Быстрый запуск через Docker Compose
+
+```bash
+cp .env.example .env
+# впишите в .env SECRET_KEY: python -c "import secrets; print(secrets.token_urlsafe(32))"
+docker compose up -d
+```
+
+| Адрес | Что там |
+|---|---|
+| http://localhost:8080 | страница входа и игры |
+| http://localhost:8025 | Mailpit: сюда приходят все письма с кодами |
+| http://localhost:8000/docs | API входа со схемой запросов |
+
+Compose поднимает четыре контейнера:
+
+- `db`: Postgres;
+- `backend`: API входа на FastAPI;
+- `mailpit`: эмулятор почты;
+- `web`: nginx со страницей входа и WebGL-сборкой раннера.
+
+Локально письма никуда не уходят и лежат в Mailpit.
+
+## Вход по email
+
+В игры можно попасть только после входа. Страница игры без сессии сразу отправляет на вход и после него возвращает обратно.
+
+1. Игрок вводит email, бэкенд присылает письмо с шестизначным кодом.
+2. Игрок вводит код. При первом входе создаётся аккаунт.
+3. Бэкенд выдаёт пару токенов:
+   - **access**: JWT на 15 минут, по нему работает защищённый API (`GET /api/me`);
+   - **refresh**: случайная строка на 30 дней, по ней сессия продлевается.
+4. При каждом обновлении сессии выдаётся новый refresh-токен, а прежний перестаёт работать.
+5. Выход отзывает refresh-токен текущей сессии. Access-токен этой сессии тоже сразу перестаёт приниматься.
+
+Правила для кода:
+
+- код живёт 10 минут и подходит только для одного входа;
+- новый код отменяет прежний;
+- после 5 неверных попыток код сгорает;
+- повторно отправить письмо можно через минуту, не больше 5 писем в час на один адрес и не больше 30 запросов кода в час с одного IP;
+- в базе хранится только HMAC кода и SHA-256 refresh-токена.
+
+| Запрос | Что делает |
+|---|---|
+| `POST /auth/request-code` `{email}` | отправить письмо с кодом |
+| `POST /auth/verify` `{email, code}` | войти по коду, получить пару токенов |
+| `POST /auth/refresh` `{refresh_token}` | продлить сессию, получить новую пару |
+| `POST /auth/logout` `{refresh_token}` | выйти, отозвать сессию |
+| `GET /api/me` с `Authorization: Bearer <access>` | защищённый запрос: кто вошёл |
+
+Ошибки приходят на русском в поле `detail.message`, у ограничений по частоте есть заголовок `Retry-After`.
+
+### Почта
+
+- **Локально:** `MAIL_BACKEND=smtp`, письма ловит Mailpit.
+- **Публичная версия:** `MAIL_BACKEND=brevo`, письма уходят через [Brevo](https://www.brevo.com) по HTTP API. Нужны ключ API (`BREVO_API_KEY`) и подтверждённый в Brevo адрес отправителя (`MAIL_FROM_EMAIL`).
+- **Любой другой SMTP-сервер:** `MAIL_BACKEND=smtp` и `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_SECURITY` (`none`, `starttls` или `ssl`).
+
+Все переменные с пояснениями лежат в [`.env.example`](.env.example). Секретов в репозитории нет.
+
+### Публичная версия
+
+- **Страницы и игры:** GitHub Pages, ветка `gh-pages` повторяет папку `web`. Адрес API для неё задан в `web/config.js`, для docker compose его подменяет `web/config.local.js`.
+- **Бэкенд:** Render, по [`render.yaml`](render.yaml): веб-сервис из `backend/Dockerfile` и бесплатная база Postgres. Развернуть: https://render.com/deploy?repo=https://github.com/OCAVIT/vibe-games. При развёртывании Render спросит `BREVO_API_KEY` и `MAIL_FROM_EMAIL`, `SECRET_KEY` он сгенерирует сам.
+
+### Ограничения
+
+- Бесплатный сервер Render засыпает после 15 минут без запросов, первый вход после сна ждёт до минуты. Страница входа об этом пишет.
+- Бесплатная база Render живёт 30 дней.
+- Лимит по IP хранится в памяти процесса и сбрасывается при перезапуске сервера.
+
+### Тесты бэкенда
+
+```bash
+cd backend
+python -m venv .venv && .venv/Scripts/pip install -r requirements-dev.txt   # на Linux и macOS: .venv/bin/pip
+.venv/Scripts/python -m pytest
+```
+
+14 тестов проверяют:
+
+- весь путь входа, защищённый запрос, обновление и выход;
+- неверный, просроченный и повторный код;
+- лимит попыток, частоту писем и лимит по IP;
+- сбой почты, проверку ввода и CORS;
+- то, что в базе лежат только хеши.
 
 ## Затраченное время
 
@@ -135,9 +224,10 @@ Unity 6000.3.8f1, URP, сборка WebGL.
 
 ### Сборка и публикация
 
-- **Runner → Build WebGL** собирает игру в `runner/Builds/WebGL`. Страница загрузки из шаблона `Assets/WebGLTemplates/Runner`.
+- **Runner → Build WebGL** собирает игру сразу в `web/runner`, откуда её раздают docker compose и GitHub Pages.
+- Страница игры собирается из шаблона `Assets/WebGLTemplates/Runner`. Она проверяет вход через `web/auth.js` и только потом загружает Unity, а в углу показывает email и кнопку выхода.
 - Сжатие Brotli с распаковкой в загрузчике: GitHub Pages не отдаёт заголовок `Content-Encoding` для готовых `.br`.
-- Опубликованная сборка лежит в ветке [`gh-pages`](https://github.com/OCAVIT/vibe-games/tree/gh-pages), папка `runner`.
+- Опубликованная версия лежит в ветке [`gh-pages`](https://github.com/OCAVIT/vibe-games/tree/gh-pages).
 
 ### Тесты
 
