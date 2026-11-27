@@ -5,7 +5,7 @@ namespace PlayerSystem
 {
     // Внешний вид бегуна.
     // Если на модели есть Animator с контроллером, сюда приходят параметры для анимаций из Blockbench:
-    // Speed (float), Grounded, Sliding, Dead (bool), Jump, DodgeLeft, DodgeRight, Stumble (trigger).
+    // Speed, RunRate (float), Grounded, Sliding, Dead (bool), Jump, DodgeLeft, DodgeRight, Stumble (trigger).
     // Контроллеру нужны только те параметры, которые он использует, остальные пропускаются.
     // Пока модели нет, заглушка показывает состояния движением: качается на бегу, наклоняется при смене полосы,
     // сплющивается в подкате, падает вперёд при ударе.
@@ -20,6 +20,7 @@ namespace PlayerSystem
         [SerializeField] float tiltAngle = 11f;
 
         static readonly int SpeedId = Animator.StringToHash("Speed");
+        static readonly int RunRateId = Animator.StringToHash("RunRate");
         static readonly int GroundedId = Animator.StringToHash("Grounded");
         static readonly int SlidingId = Animator.StringToHash("Sliding");
         static readonly int DeadId = Animator.StringToHash("Dead");
@@ -86,6 +87,8 @@ namespace PlayerSystem
         void DriveAnimator()
         {
             SetFloat(SpeedId, dead ? 0f : forwardSpeed);
+            // Темп шагов: клип бега рассчитан на стартовую скорость около 11 м/с.
+            SetFloat(RunRateId, Mathf.Clamp(forwardSpeed / 11f, 0.8f, 2.2f));
             SetBool(GroundedId, !body.Airborne);
             SetBool(SlidingId, body.Sliding);
             SetBool(DeadId, dead);

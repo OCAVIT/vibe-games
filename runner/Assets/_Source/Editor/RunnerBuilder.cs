@@ -276,12 +276,24 @@ namespace BuildSystem
                 Part(parent, PrimitiveType.Capsule, "Body", new Vector3(0f, 0.85f, 0f), new Vector3(0.8f, 0.85f, 0.8f), suit);
                 Part(parent, PrimitiveType.Cube, "Visor", new Vector3(0f, 1.38f, 0.33f), new Vector3(0.52f, 0.16f, 0.12f), glow, shadows: false);
                 Part(parent, PrimitiveType.Cube, "Backpack", new Vector3(0f, 1.0f, -0.4f), new Vector3(0.5f, 0.55f, 0.22f), dark);
-            });
+            }, keepHierarchy: true);
 
             root.AddComponent<RunnerMotor>();
             var view = root.AddComponent<RunnerView>();
             Set(view, "model", model);
-            Set(view, "animator", model.GetComponentInChildren<Animator>());
+
+            // У модели из Blockbench свой Animator с контроллером из её клипов. Корень двигает RunnerMotor, а не анимация.
+            Animator animator = null;
+            if (HasModel("Runner") && model.childCount > 0)
+            {
+                GameObject instance = model.GetChild(0).gameObject;
+                animator = instance.GetComponent<Animator>();
+                if (animator == null) animator = instance.AddComponent<Animator>();
+                animator.runtimeAnimatorController = RunnerAnimator.Build(ModelsFolder + "/Runner.fbx");
+                animator.applyRootMotion = false;
+                animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+            }
+            Set(view, "animator", animator);
             return SavePrefab(root).GetComponent<RunnerMotor>();
         }
 
@@ -402,7 +414,11 @@ namespace BuildSystem
                 Material rim = Lit("Coin Rim", Hex("E8A21F"), 0.75f, Hex("FF9F1A") * 0.8f);
                 Part(parent, PrimitiveType.Cylinder, "Disc", Vector3.zero, new Vector3(0.7f, 0.05f, 0.7f), gold, new Vector3(90f, 0f, 0f), false);
                 Part(parent, PrimitiveType.Cylinder, "Rim", Vector3.zero, new Vector3(0.78f, 0.035f, 0.78f), rim, new Vector3(90f, 0f, 0f), false);
-            });
+            }, emission: 1.1f);
+            foreach (MeshRenderer renderer in model.GetComponentsInChildren<MeshRenderer>())
+            {
+                renderer.shadowCastingMode = ShadowCastingMode.Off;
+            }
 
             var sphere = root.AddComponent<SphereCollider>();
             sphere.isTrigger = true;

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using UnityEditor;
 using UnityEngine;
@@ -15,21 +16,94 @@ namespace BuildSystem
         public const string ModelsFolder = Root + "/Models";
 
         // Внешний вид префаба лежит в дочернем Model. Если в Models есть модель с именем префаба, она встаёт вместо заглушки.
-        public static Transform AddModel(Transform root, string name, Action<Transform> placeholder)
+        // Неподвижная модель сливается в один меш, анимированная (keepHierarchy) остаётся деревом костей-групп.
+        // emission: насколько модель светится своими цветами палитры, например монета.
+        public static Transform AddModel(Transform root, string name, Action<Transform> placeholder, bool keepHierarchy = false, float emission = 0f)
         {
             var model = new GameObject("Model").transform;
             model.SetParent(root, false);
             GameObject asset = FindModel(name);
-            if (asset != null)
+            if (asset == null)
+            {
+                placeholder(model);
+                return model;
+            }
+
+            Material material = ModelMaterial(name, emission);
+            if (keepHierarchy)
             {
                 var instance = (GameObject)PrefabUtility.InstantiatePrefab(asset);
                 instance.transform.SetParent(model, false);
+                foreach (Renderer renderer in instance.GetComponentsInChildren<Renderer>()) renderer.sharedMaterial = material;
             }
             else
             {
-                placeholder(model);
+                Merge(model, asset, name, material);
             }
             return model;
+        }
+
+        public static bool HasModel(string name) => FindModel(name) != null;
+
+        // Blockbench отдаёт отдельный меш на каждую деталь. Детали сливаются в один меш с одним материалом палитры:
+        // один рендерер вместо сотни, что заметно для WebGL.
+        static void Merge(Transform model, GameObject asset, string name, Material material)
+        {
+            var instance = (GameObject)Object.Instantiate(asset);
+            var parts = new List<CombineInstance>();
+            int vertices = 0;
+            foreach (MeshFilter filter in instance.GetComponentsInChildren<MeshFilter>())
+            {
+                Mesh source = filter.sharedMesh;
+                if (source == null) continue;
+                vertices += source.vertexCount;
+                for (int sub = 0; sub < source.subMeshCount; sub++)
+                {
+                    parts.Add(new CombineInstance { mesh = source, subMeshIndex = sub, transform = filter.transform.localToWorldMatrix });
+                }
+            }
+
+            var mesh = new Mesh
+            {
+                name = name,
+                indexFormat = vertices > 65000 ? UnityEngine.Rendering.IndexFormat.UInt32 : UnityEngine.Rendering.IndexFormat.UInt16
+            };
+            mesh.CombineMeshes(parts.ToArray(), true, true);
+            mesh.RecalculateBounds();
+            Object.DestroyImmediate(instance);
+
+            string folder = ModelsFolder + "/Merged";
+            Directory.CreateDirectory(folder);
+            string path = $"{folder}/{name}.asset";
+            var existing = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+            if (existing != null)
+            {
+                EditorUtility.CopySerialized(mesh, existing);
+                Object.DestroyImmediate(mesh);
+                mesh = existing;
+                EditorUtility.SetDirty(mesh);
+            }
+            else
+            {
+                AssetDatabase.CreateAsset(mesh, path);
+            }
+
+            var go = new GameObject(name, typeof(MeshFilter), typeof(MeshRenderer));
+            go.transform.SetParent(model, false);
+            go.GetComponent<MeshFilter>().sharedMesh = mesh;
+            go.GetComponent<MeshRenderer>().sharedMaterial = material;
+        }
+
+        // Материал URP на палитре модели: матовый, без бликов пластика, при желании светится своими цветами.
+        static Material ModelMaterial(string name, float emission)
+        {
+            var palette = AssetDatabase.LoadAssetAtPath<Texture2D>($"{ModelsFolder}/{name}.png");
+            Material material = Lit(name + " Model", Color.white, 0.12f, emission > 0f ? Color.white * emission : (Color?)null);
+            material.SetTexture("_BaseMap", palette);
+            material.SetTexture("_MainTex", palette);
+            if (emission > 0f) material.SetTexture("_EmissionMap", palette);
+            EditorUtility.SetDirty(material);
+            return material;
         }
 
         static GameObject FindModel(string name)
