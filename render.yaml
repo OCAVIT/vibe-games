@@ -1,6 +1,7 @@
 # Публичный бэкенд на Render: веб-сервис из backend/Dockerfile и бесплатная база Postgres.
 # Развернуть: https://render.com/deploy?repo=https://github.com/OCAVIT/vibe-games
-# При развёртывании Render спросит BREVO_API_KEY и MAIL_FROM_EMAIL (подтверждённый отправитель в Brevo).
+# Бесплатный Render закрывает SMTP-порты, поэтому письма уходят по HTTPS через Google Apps Script
+# (backend/apps-script/Code.gs). При развёртывании Render спросит APPS_SCRIPT_URL и APPS_SCRIPT_SECRET.
 services:
   - type: web
     name: vibe-games-api
@@ -20,13 +21,11 @@ services:
       - key: ALLOWED_ORIGINS
         value: https://ocavit.github.io
       - key: MAIL_BACKEND
-        value: brevo
-      - key: BREVO_API_KEY
+        value: apps_script
+      - key: APPS_SCRIPT_URL
         sync: false
-      - key: MAIL_FROM_EMAIL
+      - key: APPS_SCRIPT_SECRET
         sync: false
-      - key: MAIL_FROM_NAME
-        value: vibe-games
 
 databases:
   - name: vibe-games-db

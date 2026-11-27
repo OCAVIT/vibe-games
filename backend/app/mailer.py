@@ -1,4 +1,9 @@
-"""Отправка письма с кодом. В публичной версии через Brevo по HTTP API, локально через SMTP в Mailpit."""
+"""Отправка письма с кодом.
+
+- apps_script: из Gmail через Google Apps Script по HTTPS, так работает публичная версия на Render;
+- brevo: через Brevo по HTTP API;
+- smtp: любой SMTP-сервер, локально это Mailpit из docker compose.
+"""
 
 import smtplib
 import ssl
@@ -96,9 +101,39 @@ class BrevoMailer:
             raise MailError(f"Brevo {response.status_code}: {response.text[:300]}")
 
 
+class AppsScriptMailer:
+    """Письмо уходит из Gmail владельца через Google Apps Script (backend/apps-script/Code.gs), вызов по HTTPS.
+
+    Подходит для хостингов с закрытыми SMTP-портами, например бесплатного Render. Текст письма собирает сам скрипт,
+    бэкенд передаёт только адрес, код и срок, а секрет не даёт пользоваться скриптом посторонним.
+    """
+
+    def __init__(self, settings: Settings, client: httpx.Client | None = None):
+        if not settings.apps_script_url or not settings.apps_script_secret:
+            raise RuntimeError("MAIL_BACKEND=apps_script, но APPS_SCRIPT_URL или APPS_SCRIPT_SECRET не заданы.")
+        self.settings = settings
+        # Google отвечает перенаправлением на страницу с результатом, поэтому по перенаправлениям нужно идти.
+        self.client = client or httpx.Client(timeout=20, follow_redirects=True)
+
+    def send_code(self, email: str, code: str, ttl_minutes: int) -> None:
+        payload = {"secret": self.settings.apps_script_secret, "to": email, "code": code, "minutes": ttl_minutes}
+        try:
+            response = self.client.post(self.settings.apps_script_url, json=payload)
+        except httpx.HTTPError as error:
+            raise MailError(str(error)) from error
+        try:
+            data = response.json()
+        except ValueError:
+            raise MailError(f"Apps Script {response.status_code}: {response.text[:200]}")
+        if not data.get("ok"):
+            raise MailError(f"Apps Script: {data.get('error', 'unknown error')}")
+
+
 def build_mailer(settings: Settings) -> Mailer:
+    if settings.mail_backend == "apps_script":
+        return AppsScriptMailer(settings)
     if settings.mail_backend == "brevo":
         return BrevoMailer(settings)
     if settings.mail_backend == "smtp":
         return SmtpMailer(settings)
-    raise RuntimeError(f"Неизвестный MAIL_BACKEND: {settings.mail_backend}. Допустимо: brevo, smtp.")
+    raise RuntimeError(f"Неизвестный MAIL_BACKEND: {settings.mail_backend}. Допустимо: apps_script, brevo, smtp.")

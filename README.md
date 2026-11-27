@@ -65,15 +65,20 @@ Compose поднимает четыре контейнера:
 ### Почта
 
 - **Локально:** `MAIL_BACKEND=smtp`, письма ловит Mailpit.
-- **Публичная версия:** `MAIL_BACKEND=brevo`, письма уходят через [Brevo](https://www.brevo.com) по HTTP API. Нужны ключ API (`BREVO_API_KEY`) и подтверждённый в Brevo адрес отправителя (`MAIL_FROM_EMAIL`).
-- **Любой другой SMTP-сервер:** `MAIL_BACKEND=smtp` и `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_SECURITY` (`none`, `starttls` или `ssl`).
+- **Публичная версия:** `MAIL_BACKEND=apps_script`. Бесплатный Render закрывает SMTP-порты, поэтому письма уходят по HTTPS.
+  - бэкенд вызывает веб-приложение Google Apps Script ([`backend/apps-script/Code.gs`](backend/apps-script/Code.gs)), и оно отправляет письмо с кодом из Gmail владельца;
+  - нужны адрес веб-приложения (`APPS_SCRIPT_URL`) и общий секрет (`APPS_SCRIPT_SECRET`), установка описана в начале файла скрипта;
+  - бесплатный лимит Gmail: 100 писем в день;
+  - текст письма собирает сам скрипт, поэтому даже с секретом через него нельзя отправить произвольное письмо.
+- **Brevo:** `MAIL_BACKEND=brevo`, ключ API (`BREVO_API_KEY`) и подтверждённый в Brevo адрес отправителя (`MAIL_FROM_EMAIL`).
+- **Любой SMTP-сервер:** `MAIL_BACKEND=smtp` и `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_SECURITY` (`none`, `starttls` или `ssl`).
 
 Все переменные с пояснениями лежат в [`.env.example`](.env.example). Секретов в репозитории нет.
 
 ### Публичная версия
 
 - **Страницы и игры:** GitHub Pages, ветка `gh-pages` повторяет папку `web`. Адрес API для неё задан в `web/config.js`, для docker compose его подменяет `web/config.local.js`.
-- **Бэкенд:** Render, по [`render.yaml`](render.yaml): веб-сервис из `backend/Dockerfile` и бесплатная база Postgres. Развернуть: https://render.com/deploy?repo=https://github.com/OCAVIT/vibe-games. При развёртывании Render спросит `BREVO_API_KEY` и `MAIL_FROM_EMAIL`, `SECRET_KEY` он сгенерирует сам.
+- **Бэкенд:** Render, по [`render.yaml`](render.yaml): веб-сервис из `backend/Dockerfile` и бесплатная база Postgres. Развернуть: https://render.com/deploy?repo=https://github.com/OCAVIT/vibe-games. При развёртывании Render спросит `APPS_SCRIPT_URL` и `APPS_SCRIPT_SECRET`, `SECRET_KEY` он сгенерирует сам.
 
 ### Ограничения
 
@@ -89,13 +94,14 @@ python -m venv .venv && .venv/Scripts/pip install -r requirements-dev.txt   # н
 .venv/Scripts/python -m pytest
 ```
 
-14 тестов проверяют:
+22 теста проверяют:
 
 - весь путь входа, защищённый запрос, обновление и выход;
 - неверный, просроченный и повторный код;
 - лимит попыток, частоту писем и лимит по IP;
 - сбой почты, проверку ввода и CORS;
-- то, что в базе лежат только хеши.
+- то, что в базе лежат только хеши;
+- отправку через Apps Script и Brevo на подставных HTTP-ответах.
 
 ## Затраченное время
 

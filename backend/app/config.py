@@ -44,6 +44,8 @@ class Settings:
     smtp_password: str = ""
     smtp_security: str = "none"
     brevo_api_key: str = ""
+    apps_script_url: str = ""
+    apps_script_secret: str = ""
     mail_from_email: str = "no-reply@vibe-games.local"
     mail_from_name: str = "vibe-games"
 
@@ -71,6 +73,8 @@ def load_settings() -> Settings:
         smtp_password=os.environ.get("SMTP_PASSWORD", ""),
         smtp_security=os.environ.get("SMTP_SECURITY", "none").strip().lower(),
         brevo_api_key=os.environ.get("BREVO_API_KEY", "").strip(),
+        apps_script_url=os.environ.get("APPS_SCRIPT_URL", "").strip(),
+        apps_script_secret=os.environ.get("APPS_SCRIPT_SECRET", "").strip(),
         mail_from_email=os.environ.get("MAIL_FROM_EMAIL", "no-reply@vibe-games.local").strip(),
         mail_from_name=os.environ.get("MAIL_FROM_NAME", "vibe-games").strip(),
     )
