@@ -5,7 +5,7 @@
 | Часть | Папка | Состояние |
 |---|---|---|
 | Бесконечный раннер | [runner](runner) | готов, **[играть в браузере](https://ocavit.github.io/vibe-games/runner/)** |
-| Вход по коду из письма: Python-бэкенд | [backend](backend) | готов, публичный адрес на Render |
+| Вход по коду из письма: Python-бэкенд | [backend](backend) | готов, публичный API: https://vibe-games-api.onrender.com/docs |
 | Страница входа и игры для браузера | [web](web) | готова |
 | Сюжетная игра | `quest` | впереди |
 
@@ -77,7 +77,7 @@ Compose поднимает четыре контейнера:
 
 ### Публичная версия
 
-- **Страницы и игры:** GitHub Pages, ветка `gh-pages` повторяет папку `web`. Адрес API для неё задан в `web/config.js`, для docker compose его подменяет `web/config.local.js`.
+- **Страницы и игры:** GitHub Pages, ветка `gh-pages` повторяет папку `web` без `config.local.js`. Адрес API для неё задан в `web/config.js`, для docker compose его подменяет `web/config.local.js`.
 - **Бэкенд:** Render, по [`render.yaml`](render.yaml): веб-сервис из `backend/Dockerfile` и бесплатная база Postgres. Развернуть: https://render.com/deploy?repo=https://github.com/OCAVIT/vibe-games. При развёртывании Render спросит `APPS_SCRIPT_URL` и `APPS_SCRIPT_SECRET`, `SECRET_KEY` он сгенерирует сам.
 
 ### Ограничения
