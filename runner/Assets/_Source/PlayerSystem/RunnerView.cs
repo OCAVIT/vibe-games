@@ -17,7 +17,7 @@ namespace PlayerSystem
         [Header("Заглушка без Animator")]
         [SerializeField] float bobHeight = 0.08f;
         [SerializeField] float stepsPerMeter = 0.4f;
-        [SerializeField] float tiltAngle = 16f;
+        [SerializeField] float tiltAngle = 11f;
 
         static readonly int SpeedId = Animator.StringToHash("Speed");
         static readonly int GroundedId = Animator.StringToHash("Grounded");
@@ -33,6 +33,11 @@ namespace PlayerSystem
         RunnerBody body;
         float forwardSpeed;
         float squash = 1f;
+        float squashVelocity;
+        float tilt;
+        float tiltVelocity;
+        float pitch;
+        float pitchVelocity;
         float stride;
         float stumbleTime;
         bool dead;
@@ -57,6 +62,7 @@ namespace PlayerSystem
         {
             dead = false;
             squash = 1f;
+            squashVelocity = tilt = tiltVelocity = pitch = pitchVelocity = 0f;
             stride = 0f;
             stumbleTime = 0f;
             forwardSpeed = 0f;
@@ -94,18 +100,24 @@ namespace PlayerSystem
                 return;
             }
 
-            squash = Mathf.MoveTowards(squash, body.Sliding ? 0.45f : 1f, 9f * deltaTime);
+            float dt = Mathf.Max(deltaTime, 0.0001f);
+            squash = Mathf.SmoothDamp(squash, body.Sliding ? 0.45f : 1f, ref squashVelocity, 0.06f, Mathf.Infinity, dt);
             float widen = 1f + (1f - squash) * 0.35f;
-            model.localScale = new Vector3(widen, squash, widen);
+            // На старте бегун стоит и дышит.
+            float breath = forwardSpeed < 0.1f ? Mathf.Sin(Time.time * 2.4f) * 0.015f : 0f;
+            model.localScale = new Vector3(widen, squash + breath, widen);
 
-            float tilt = motor.LaneSpeed > 0f ? -body.LateralVelocity / motor.LaneSpeed * tiltAngle : 0f;
+            // Наклон в сторону смены полосы, сглаженный: короткий рывок между полосами не дёргает модель.
+            float tiltTarget = motor.LaneSpeed > 0f ? body.LateralVelocity / motor.LaneSpeed * tiltAngle : 0f;
+            tilt = Mathf.SmoothDamp(tilt, tiltTarget, ref tiltVelocity, 0.07f, Mathf.Infinity, dt);
+            pitch = Mathf.SmoothDamp(pitch, body.Airborne ? -10f : 0f, ref pitchVelocity, 0.1f, Mathf.Infinity, dt);
+            float wobble = 0f;
             if (stumbleTime > 0f)
             {
                 stumbleTime -= deltaTime;
-                tilt += Mathf.Sin(stumbleTime * 60f) * 14f;
+                wobble = Mathf.Sin(stumbleTime * 40f) * 12f * (stumbleTime / 0.35f);
             }
-            float pitch = body.Airborne ? -12f : 0f;
-            model.localRotation = Quaternion.Euler(pitch, 0f, tilt);
+            model.localRotation = Quaternion.Euler(pitch, 0f, tilt + wobble);
 
             bool running = forwardSpeed > 0.1f && !body.Airborne && !body.Sliding;
             stride += forwardSpeed * stepsPerMeter * deltaTime;

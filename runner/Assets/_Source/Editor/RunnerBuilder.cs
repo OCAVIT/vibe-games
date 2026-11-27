@@ -1,4 +1,3 @@
-using System;
 using System.IO;
 using CameraSystem;
 using GameSystem;
@@ -12,37 +11,36 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
-using UnityEngine.UI;
-using Object = UnityEngine.Object;
+using static BuildSystem.Parts;
 
 namespace BuildSystem
 {
-    // Собирает раннер из кода: URP, материалы, префабы, сцену и настройки проекта.
-    // Вместо моделей пока заглушки из примитивов. У каждого префаба внешний вид лежит в дочернем объекте Model,
-    // а логика и хитбокс на корне. Если в Assets/_Presentation/Models лежит модель с именем префаба
-    // (Runner, Hurdle, Gate, Wall, Train, Coin, TrackSegment), пересборка поставит её вместо заглушки.
+    // Собирает раннер из кода: URP с пост-обработкой, небо, материалы, префабы, окружение, интерфейс и сцену.
+    // Вместо моделей пока заглушки из примитивов. У каждого префаба логика и хитбокс на корне, а внешний вид в дочернем Model.
+    // Если в Assets/_Presentation/Models лежит модель с именем префаба (Runner, Hurdle, Gate, Wall, Train, Coin, TrackSegment,
+    // BuildingTower, BuildingBlock, BuildingMid, BuildingShop, Lamp, Tree, Arch), пересборка поставит её вместо заглушки.
     public static class RunnerBuilder
     {
         public const string ScenePath = Root + "/Scenes/Runner.unity";
 
-        const string Root = "Assets/_Presentation";
-        const string MaterialsFolder = Root + "/Materials";
-        const string PrefabsFolder = Root + "/Prefabs";
-        const string ModelsFolder = Root + "/Models";
         const string RenderingFolder = Root + "/Rendering";
         const string SettingsPath = Root + "/Settings/RunnerSettings.asset";
-        const string GameTitle = "Runner";
+        const string GameTitle = "RUNNER";
 
         const float TrainLength = 24f;
         const float SegmentLength = 30f;
 
-        static readonly Color SkyColor = Hex("A9C4DE");
-        static readonly Color AccentColor = Hex("FFC83D");
-        static readonly Color SoftTextColor = Hex("D8DEE9");
+        static readonly Color HorizonColor = Hex("C9D8EA");
 
         [MenuItem("Runner/Rebuild Scene and Prefabs", priority = 1)]
         public static void Rebuild()
         {
+            if (AssetDatabase.FindAssets("t:TMP_Settings").Length == 0)
+            {
+                Debug.LogError("[RunnerBuilder] Нет TMP Essential Resources: меню Window → TextMeshPro → Import TMP Essential Resources.");
+                return;
+            }
+
             ApplyProjectSettings();
             EnsureRenderPipeline();
 
@@ -57,8 +55,13 @@ namespace BuildSystem
             Obstacle train = MakeTrain();
             Coin coin = MakeCoin();
             TrackSegment segment = MakeSegment(settings.lanes);
+            Scenery[] buildings = SceneryPrefabs.Buildings();
+            Scenery lamp = SceneryPrefabs.Lamp();
+            Scenery tree = SceneryPrefabs.Tree();
+            Scenery arch = SceneryPrefabs.Arch();
 
             MakeLighting();
+            MakePostProcessing();
 
             var runnerObject = (GameObject)PrefabUtility.InstantiatePrefab(runnerPrefab.gameObject);
             var runner = runnerObject.GetComponent<RunnerMotor>();
@@ -68,14 +71,14 @@ namespace BuildSystem
                 tag = "MainCamera"
             };
             var view = cameraObject.GetComponent<Camera>();
-            view.clearFlags = CameraClearFlags.SolidColor;
-            view.backgroundColor = SkyColor;
+            view.clearFlags = CameraClearFlags.Skybox;
             view.nearClipPlane = 0.3f;
-            view.farClipPlane = 220f;
-            view.fieldOfView = 60f;
+            view.farClipPlane = 260f;
+            view.fieldOfView = 58f;
+            view.GetUniversalAdditionalCameraData().renderPostProcessing = true;
             var followCamera = cameraObject.GetComponent<FollowCamera>();
             Set(followCamera, "target", runner.transform);
-            cameraObject.transform.SetPositionAndRotation(new Vector3(0f, 3.4f, -6.5f), Quaternion.Euler(15f, 0f, 0f));
+            cameraObject.transform.SetPositionAndRotation(new Vector3(2.3f, 1.55f, 5.2f), Quaternion.Euler(5f, 200f, 0f));
 
             var track = new GameObject("Track").AddComponent<TrackGenerator>();
             Set(track, "segmentPrefab", segment);
@@ -84,8 +87,12 @@ namespace BuildSystem
             Set(track, "wallPrefab", wall);
             Set(track, "trainPrefab", train);
             Set(track, "coinPrefab", coin);
+            Set(track, "buildingPrefabs", buildings);
+            Set(track, "lampPrefab", lamp);
+            Set(track, "treePrefab", tree);
+            Set(track, "archPrefab", arch);
 
-            HudView hud = MakeHud();
+            HudView hud = HudBuilder.Build(GameTitle);
             new GameObject("EventSystem", typeof(EventSystem), typeof(StandaloneInputModule));
 
             var flow = new GameObject("Game").AddComponent<GameFlow>();
@@ -108,8 +115,8 @@ namespace BuildSystem
         static void ApplyProjectSettings()
         {
             PlayerSettings.companyName = "OCAVIT";
-            PlayerSettings.productName = GameTitle;
-            PlayerSettings.bundleVersion = "0.1";
+            PlayerSettings.productName = "Runner";
+            PlayerSettings.bundleVersion = "0.2";
             PlayerSettings.colorSpace = ColorSpace.Linear;
             PlayerSettings.runInBackground = false;
             PlayerSettings.SplashScreen.show = false;
@@ -125,7 +132,7 @@ namespace BuildSystem
             PlayerSettings.WebGL.dataCaching = true;
         }
 
-        // Forward, а не Forward+: так URP одинаково работает в редакторе и в браузере.
+        // Forward, а не Forward+: так URP одинаково работает в редакторе и в браузере. HDR нужен для свечения монет и фонарей.
         static void EnsureRenderPipeline()
         {
             string pipelinePath = RenderingFolder + "/RunnerPipeline.asset";
@@ -141,7 +148,8 @@ namespace BuildSystem
             }
 
             pipeline.msaaSampleCount = 4;
-            pipeline.shadowDistance = 70f;
+            pipeline.supportsHDR = true;
+            pipeline.shadowDistance = 80f;
             pipeline.shadowCascadeCount = 1;
             pipeline.mainLightShadowmapResolution = 2048;
             EditorUtility.SetDirty(pipeline);
@@ -176,24 +184,83 @@ namespace BuildSystem
         {
             var sun = new GameObject("Sun").AddComponent<Light>();
             sun.type = LightType.Directional;
-            sun.color = Hex("FFF4E0");
-            sun.intensity = 1.2f;
+            sun.color = Hex("FFF1DC");
+            sun.intensity = 1.25f;
             sun.shadows = LightShadows.Soft;
-            sun.shadowStrength = 0.65f;
-            sun.transform.rotation = Quaternion.Euler(48f, -32f, 0f);
+            sun.shadowStrength = 0.7f;
+            sun.transform.rotation = Quaternion.Euler(42f, -38f, 0f);
+
+            string skyPath = RenderingFolder + "/Sky.mat";
+            var sky = AssetDatabase.LoadAssetAtPath<Material>(skyPath);
+            if (sky == null)
+            {
+                sky = new Material(Shader.Find("Skybox/Procedural"));
+                AssetDatabase.CreateAsset(sky, skyPath);
+            }
+            sky.SetFloat("_SunSize", 0.035f);
+            sky.SetFloat("_SunSizeConvergence", 6f);
+            sky.SetFloat("_AtmosphereThickness", 0.85f);
+            sky.SetColor("_SkyTint", Hex("7FA6D9"));
+            sky.SetColor("_GroundColor", Hex("6B7486"));
+            sky.SetFloat("_Exposure", 1.2f);
+            EditorUtility.SetDirty(sky);
 
             RenderSettings.sun = sun;
-            RenderSettings.skybox = null;
+            RenderSettings.skybox = sky;
             RenderSettings.ambientMode = AmbientMode.Trilight;
             RenderSettings.ambientSkyColor = Hex("B9C9DD");
             RenderSettings.ambientEquatorColor = Hex("8C9AAE");
             RenderSettings.ambientGroundColor = Hex("4C566A");
-            // Туман того же цвета, что и небо: новые куски дороги появляются вдали незаметно.
+            // Туман в цвет горизонта: новые куски дороги появляются вдали незаметно.
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
-            RenderSettings.fogColor = SkyColor;
-            RenderSettings.fogStartDistance = 55f;
-            RenderSettings.fogEndDistance = 150f;
+            RenderSettings.fogColor = HorizonColor;
+            RenderSettings.fogStartDistance = 60f;
+            RenderSettings.fogEndDistance = 175f;
+        }
+
+        // Мягкое свечение ярких мест, тональная компрессия, чуть больше контраста и насыщенности, лёгкая виньетка.
+        static void MakePostProcessing()
+        {
+            string path = RenderingFolder + "/RunnerVolume.asset";
+            var profile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(path);
+            if (profile == null)
+            {
+                profile = ScriptableObject.CreateInstance<VolumeProfile>();
+                AssetDatabase.CreateAsset(profile, path);
+            }
+
+            Bloom bloom = Effect<Bloom>(profile);
+            bloom.threshold.Override(1f);
+            bloom.intensity.Override(0.6f);
+            bloom.scatter.Override(0.65f);
+            Tonemapping tonemapping = Effect<Tonemapping>(profile);
+            tonemapping.mode.Override(TonemappingMode.Neutral);
+            ColorAdjustments colors = Effect<ColorAdjustments>(profile);
+            colors.postExposure.Override(0.15f);
+            colors.contrast.Override(12f);
+            colors.saturation.Override(14f);
+            Vignette vignette = Effect<Vignette>(profile);
+            vignette.intensity.Override(0.2f);
+            vignette.smoothness.Override(0.45f);
+            EditorUtility.SetDirty(profile);
+            AssetDatabase.SaveAssets();
+
+            var volume = new GameObject("Post Processing").AddComponent<Volume>();
+            volume.isGlobal = true;
+            volume.sharedProfile = profile;
+        }
+
+        static T Effect<T>(VolumeProfile profile) where T : VolumeComponent
+        {
+            if (!profile.TryGet(out T effect))
+            {
+                effect = profile.Add<T>(true);
+                effect.name = typeof(T).Name;
+                AssetDatabase.AddObjectToAsset(effect, profile);
+            }
+            effect.active = true;
+            return effect;
         }
 
         // ---------- Префабы с заглушками ----------
@@ -203,10 +270,11 @@ namespace BuildSystem
             var root = new GameObject("Runner");
             Transform model = AddModel(root.transform, "Runner", parent =>
             {
-                Material suit = MakeMaterial("Runner", Hex("FF8A3D"), 0.35f);
-                Material dark = MakeMaterial("RunnerDark", Hex("2E3440"), 0.6f);
+                Material suit = Lit("Runner", Hex("FF8A3D"), 0.35f);
+                Material dark = Lit("Runner Dark", Hex("2E3440"), 0.6f);
+                Material glow = Lit("Runner Visor", Hex("7FE7FF"), 0.8f, Hex("54D8FF") * 1.6f);
                 Part(parent, PrimitiveType.Capsule, "Body", new Vector3(0f, 0.85f, 0f), new Vector3(0.8f, 0.85f, 0.8f), suit);
-                Part(parent, PrimitiveType.Cube, "Visor", new Vector3(0f, 1.38f, 0.33f), new Vector3(0.52f, 0.16f, 0.12f), dark);
+                Part(parent, PrimitiveType.Cube, "Visor", new Vector3(0f, 1.38f, 0.33f), new Vector3(0.52f, 0.16f, 0.12f), glow, shadows: false);
                 Part(parent, PrimitiveType.Cube, "Backpack", new Vector3(0f, 1.0f, -0.4f), new Vector3(0.5f, 0.55f, 0.22f), dark);
             });
 
@@ -224,14 +292,20 @@ namespace BuildSystem
             var root = new GameObject("Hurdle");
             AddModel(root.transform, "Hurdle", parent =>
             {
-                Material yellow = MakeMaterial("Hurdle", Hex("FFC83D"));
-                Material post = MakeMaterial("Post", Hex("4C566A"));
+                Material yellow = Lit("Hurdle", Hex("FFC83D"));
+                Material stripe = Lit("Hurdle Stripe", Hex("2E3440"));
+                Material post = Lit("Post", Hex("4C566A"));
                 for (int side = -1; side <= 1; side += 2)
                 {
                     Part(parent, PrimitiveType.Cube, side < 0 ? "Post L" : "Post R",
                         new Vector3(side * (size.x / 2f - 0.08f), size.y / 2f, size.z / 2f), new Vector3(0.14f, size.y, 0.14f), post);
                 }
                 Part(parent, PrimitiveType.Cube, "Board Top", new Vector3(0f, size.y - 0.18f, size.z / 2f), new Vector3(size.x, 0.32f, 0.1f), yellow);
+                for (int i = 0; i < 4; i++)
+                {
+                    Part(parent, PrimitiveType.Cube, $"Stripe {i + 1}", new Vector3(-0.75f + i * 0.5f, size.y - 0.18f, size.z / 2f - 0.06f),
+                        new Vector3(0.18f, 0.3f, 0.02f), stripe, new Vector3(0f, 0f, 35f), false);
+                }
                 Part(parent, PrimitiveType.Cube, "Board Low", new Vector3(0f, 0.3f, size.z / 2f), new Vector3(size.x, 0.2f, 0.1f), yellow);
             });
             return MakeObstacle(root, ObstacleKind.Hurdle, size, 0f);
@@ -245,9 +319,9 @@ namespace BuildSystem
             var root = new GameObject("Gate");
             AddModel(root.transform, "Gate", parent =>
             {
-                Material red = MakeMaterial("Gate", Hex("E5484D"));
-                Material white = MakeMaterial("GateStripe", Hex("ECEFF4"));
-                Material post = MakeMaterial("Post", Hex("4C566A"));
+                Material red = Lit("Gate", Hex("E5484D"));
+                Material white = Lit("Gate Stripe", Hex("ECEFF4"), 0.2f, Hex("ECEFF4") * 0.15f);
+                Material post = Lit("Post", Hex("4C566A"));
                 for (int side = -1; side <= 1; side += 2)
                 {
                     Part(parent, PrimitiveType.Cube, side < 0 ? "Post L" : "Post R",
@@ -266,10 +340,12 @@ namespace BuildSystem
             var root = new GameObject("Wall");
             AddModel(root.transform, "Wall", parent =>
             {
-                Material body = MakeMaterial("Wall", Hex("6E7FA3"));
-                Material cap = MakeMaterial("WallCap", Hex("4C566A"));
+                Material body = Lit("Wall", Hex("6E7FA3"));
+                Material cap = Lit("Wall Cap", Hex("4C566A"));
+                Material warning = Lit("Wall Warning", Hex("FFC83D"), 0.3f, Hex("FFB800") * 0.5f);
                 Part(parent, PrimitiveType.Cube, "Block", new Vector3(0f, size.y / 2f, size.z / 2f), size, body);
                 Part(parent, PrimitiveType.Cube, "Cap", new Vector3(0f, size.y + 0.06f, size.z / 2f), new Vector3(size.x + 0.1f, 0.12f, size.z + 0.1f), cap);
+                Part(parent, PrimitiveType.Cube, "Warning", new Vector3(0f, 1.7f, -0.02f), new Vector3(1.4f, 0.22f, 0.04f), warning, shadows: false);
             });
             return MakeObstacle(root, ObstacleKind.Wall, size, 0f);
         }
@@ -281,9 +357,9 @@ namespace BuildSystem
             var root = new GameObject("Train");
             AddModel(root.transform, "Train", parent =>
             {
-                Material body = MakeMaterial("Train", Hex("2EA39A"));
-                Material windows = MakeMaterial("TrainWindows", Hex("2E3440"), 0.8f);
-                Material lights = MakeMaterial("TrainLights", Hex("FFE08A"), 0.5f, Hex("FFD24A"));
+                Material body = Lit("Train", Hex("2EA39A"));
+                Material windows = Lit("Train Windows", Hex("2E3440"), 0.85f);
+                Material lights = Lit("Train Lights", Hex("FFE08A"), 0.5f, Hex("FFD24A") * 2.5f);
                 const float Car = TrainLength / 2f;
                 for (int i = 0; i < 2; i++)
                 {
@@ -295,7 +371,7 @@ namespace BuildSystem
                 for (int side = -1; side <= 1; side += 2)
                 {
                     Part(parent, PrimitiveType.Cube, side < 0 ? "Light L" : "Light R",
-                        new Vector3(side * 0.7f, 1.0f, 0.13f), new Vector3(0.4f, 0.25f, 0.06f), lights);
+                        new Vector3(side * 0.7f, 1.0f, 0.13f), new Vector3(0.4f, 0.25f, 0.06f), lights, shadows: false);
                 }
             });
             return MakeObstacle(root, ObstacleKind.Train, size, 0f);
@@ -322,13 +398,11 @@ namespace BuildSystem
             var root = new GameObject("Coin");
             Transform model = AddModel(root.transform, "Coin", parent =>
             {
-                Material gold = MakeMaterial("Coin", Hex("FFD23F"), 0.7f, Hex("FFB800") * 0.6f);
-                Part(parent, PrimitiveType.Cylinder, "Disc", Vector3.zero, new Vector3(0.7f, 0.05f, 0.7f), gold, new Vector3(90f, 0f, 0f));
+                Material gold = Lit("Coin", Hex("FFD23F"), 0.75f, Hex("FFB800") * 1.4f);
+                Material rim = Lit("Coin Rim", Hex("E8A21F"), 0.75f, Hex("FF9F1A") * 0.8f);
+                Part(parent, PrimitiveType.Cylinder, "Disc", Vector3.zero, new Vector3(0.7f, 0.05f, 0.7f), gold, new Vector3(90f, 0f, 0f), false);
+                Part(parent, PrimitiveType.Cylinder, "Rim", Vector3.zero, new Vector3(0.78f, 0.035f, 0.78f), rim, new Vector3(90f, 0f, 0f), false);
             });
-            foreach (MeshRenderer renderer in model.GetComponentsInChildren<MeshRenderer>())
-            {
-                renderer.shadowCastingMode = ShadowCastingMode.Off;
-            }
 
             var sphere = root.AddComponent<SphereCollider>();
             sphere.isTrigger = true;
@@ -338,24 +412,19 @@ namespace BuildSystem
             return SavePrefab(root).GetComponent<Coin>();
         }
 
-        // Кусок дороги на 30 м: асфальт, пунктир между полосами, бордюры, тротуары и дома по сторонам.
+        // Кусок дороги на 30 м: асфальт, пунктир между полосами, бордюры и тротуары. Дома и фонари ставит генератор.
         static TrackSegment MakeSegment(LaneLayout lanes)
         {
             float roadWidth = lanes.count * lanes.width + 1f;
             var root = new GameObject("TrackSegment");
             AddModel(root.transform, "TrackSegment", parent =>
             {
-                Material road = MakeMaterial("Road", Hex("3B4252"), 0.1f);
-                Material stripe = MakeMaterial("Stripe", Hex("E5E9F0"), 0.1f);
-                Material curb = MakeMaterial("Curb", Hex("7B8496"), 0.1f);
-                Material ground = MakeMaterial("Sidewalk", Hex("566074"), 0.05f);
-                Material[] buildings =
-                {
-                    MakeMaterial("Building A", Hex("8FA1B3")),
-                    MakeMaterial("Building B", Hex("B48EAD")),
-                    MakeMaterial("Building C", Hex("88A9A2")),
-                    MakeMaterial("Building D", Hex("D0B48C"))
-                };
+                Material road = Lit("Road", Hex("3B4252"), 0.1f);
+                Material stripe = Lit("Stripe", Hex("E5E9F0"), 0.1f);
+                Material edge = Lit("Road Edge", Hex("FFC83D"), 0.1f);
+                Material curb = Lit("Curb", Hex("7B8496"), 0.1f);
+                Material sidewalk = Lit("Sidewalk", Hex("566074"), 0.05f);
+                Material tile = Lit("Sidewalk Tile", Hex("4E586B"), 0.05f);
 
                 Part(parent, PrimitiveType.Cube, "Road", new Vector3(0f, -0.1f, SegmentLength / 2f), new Vector3(roadWidth, 0.2f, SegmentLength), road);
                 for (int lane = 1; lane < lanes.count; lane++)
@@ -364,284 +433,30 @@ namespace BuildSystem
                     for (int dash = 0; dash < 10; dash++)
                     {
                         Part(parent, PrimitiveType.Cube, $"Dash {lane}.{dash}", new Vector3(x, 0.006f, dash * 3f + 1.5f),
-                            new Vector3(0.1f, 0.01f, 1.6f), stripe).GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
+                            new Vector3(0.1f, 0.01f, 1.6f), stripe, shadows: false);
                     }
                 }
 
-                int building = 0;
-                float[] heights = { 7f, 12f, 9f, 14f, 8f, 11f };
                 for (int side = -1; side <= 1; side += 2)
                 {
                     string name = side < 0 ? "L" : "R";
+                    Part(parent, PrimitiveType.Cube, "Edge Line " + name, new Vector3(side * (roadWidth / 2f - 0.25f), 0.006f, SegmentLength / 2f),
+                        new Vector3(0.12f, 0.01f, SegmentLength), edge, shadows: false);
                     Part(parent, PrimitiveType.Cube, "Curb " + name, new Vector3(side * (roadWidth / 2f + 0.2f), 0.15f, SegmentLength / 2f),
                         new Vector3(0.4f, 0.3f, SegmentLength), curb);
                     Part(parent, PrimitiveType.Cube, "Sidewalk " + name, new Vector3(side * (roadWidth / 2f + 4.4f), 0.05f, SegmentLength / 2f),
-                        new Vector3(8f, 0.1f, SegmentLength), ground);
-                    for (int i = 0; i < 3; i++)
+                        new Vector3(8f, 0.1f, SegmentLength), sidewalk);
+                    for (int i = 0; i < 5; i++)
                     {
-                        float height = heights[building % heights.Length];
-                        Part(parent, PrimitiveType.Cube, $"Building {name}{i + 1}",
-                            new Vector3(side * (roadWidth / 2f + 7f + (i % 2) * 1.5f), height / 2f, i * 10f + 5f),
-                            new Vector3(6f, height, 8f), buildings[building % buildings.Length]);
-                        building++;
+                        Part(parent, PrimitiveType.Cube, $"Tile {name}{i + 1}", new Vector3(side * (roadWidth / 2f + 2.2f), 0.104f, i * 6f + 3f),
+                            new Vector3(2.6f, 0.01f, 0.12f), tile, shadows: false);
                     }
                 }
             });
 
             var segment = root.AddComponent<TrackSegment>();
-            var serialized = new SerializedObject(segment);
-            serialized.FindProperty("length").floatValue = SegmentLength;
-            serialized.ApplyModifiedPropertiesWithoutUndo();
+            Set(segment, "length", SegmentLength);
             return SavePrefab(root).GetComponent<TrackSegment>();
-        }
-
-        // Модель из Blockbench с именем префаба, если она уже лежит в Models, иначе заглушка из примитивов.
-        static Transform AddModel(Transform root, string name, Action<Transform> placeholder)
-        {
-            var model = new GameObject("Model").transform;
-            model.SetParent(root, false);
-            GameObject asset = FindModel(name);
-            if (asset != null)
-            {
-                var instance = (GameObject)PrefabUtility.InstantiatePrefab(asset);
-                instance.transform.SetParent(model, false);
-            }
-            else
-            {
-                placeholder(model);
-            }
-            return model;
-        }
-
-        static GameObject FindModel(string name)
-        {
-            foreach (string extension in new[] { ".prefab", ".fbx", ".obj" })
-            {
-                var asset = AssetDatabase.LoadAssetAtPath<GameObject>($"{ModelsFolder}/{name}{extension}");
-                if (asset != null) return asset;
-            }
-            return null;
-        }
-
-        static GameObject Part(Transform parent, PrimitiveType type, string name, Vector3 position, Vector3 scale,
-            Material material, Vector3? euler = null)
-        {
-            GameObject part = GameObject.CreatePrimitive(type);
-            part.name = name;
-            Object.DestroyImmediate(part.GetComponent<Collider>());
-            part.transform.SetParent(parent, false);
-            part.transform.localPosition = position;
-            part.transform.localRotation = Quaternion.Euler(euler ?? Vector3.zero);
-            part.transform.localScale = scale;
-            part.GetComponent<MeshRenderer>().sharedMaterial = material;
-            return part;
-        }
-
-        static Material MakeMaterial(string name, Color color, float smoothness = 0.2f, Color? emission = null)
-        {
-            Directory.CreateDirectory(MaterialsFolder);
-            string path = $"{MaterialsFolder}/{name}.mat";
-            var material = AssetDatabase.LoadAssetAtPath<Material>(path);
-            if (material == null)
-            {
-                Shader shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
-                material = new Material(shader);
-                AssetDatabase.CreateAsset(material, path);
-            }
-            material.SetColor("_BaseColor", color);
-            material.SetFloat("_Smoothness", smoothness);
-            if (emission.HasValue)
-            {
-                material.EnableKeyword("_EMISSION");
-                material.SetColor("_EmissionColor", emission.Value);
-                material.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
-            }
-            EditorUtility.SetDirty(material);
-            return material;
-        }
-
-        static GameObject SavePrefab(GameObject go)
-        {
-            Directory.CreateDirectory(PrefabsFolder);
-            GameObject prefab = PrefabUtility.SaveAsPrefabAsset(go, $"{PrefabsFolder}/{go.name}.prefab");
-            Object.DestroyImmediate(go);
-            return prefab;
-        }
-
-        // ---------- Интерфейс ----------
-
-        static HudView MakeHud()
-        {
-            var canvasObject = new GameObject("HUD", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
-            canvasObject.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
-            var scaler = canvasObject.GetComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1280f, 720f);
-            scaler.matchWidthOrHeight = 0.5f;
-            Transform root = canvasObject.transform;
-            var top = new Vector2(0f, 1f);
-            var topRight = new Vector2(1f, 1f);
-            var center = new Vector2(0.5f, 0.5f);
-            var bottom = new Vector2(0.5f, 0f);
-
-            RectTransform run = Panel(root, "Run Panel", null);
-            Text score = Label(run, "Score", "0", 46, FontStyle.Bold, Color.white, TextAnchor.UpperLeft, top, new Vector2(36f, -26f), new Vector2(420f, 60f));
-            Text distance = Label(run, "Distance", "0 м", 24, FontStyle.Normal, SoftTextColor, TextAnchor.UpperLeft, top, new Vector2(38f, -82f), new Vector2(420f, 34f));
-            Icon(run, "Coin Icon", topRight, new Vector2(-150f, -50f), new Vector2(36f, 36f), AccentColor);
-            Text coins = Label(run, "Coins", "0", 40, FontStyle.Bold, Color.white, TextAnchor.MiddleLeft, topRight, new Vector2(-124f, -50f), new Vector2(120f, 50f));
-            // Тёмная плашка под подсказкой: без неё белый текст теряется на белой разметке дороги.
-            RectTransform runHint = Backing(run, "Controls Hint", bottom, new Vector2(0f, 44f), new Vector2(860f, 46f));
-            Label(runHint, "Text", "← →  полоса      ↑  прыжок      ↓  подкат      на телефоне свайпы",
-                22, FontStyle.Normal, Color.white, TextAnchor.MiddleCenter, center, Vector2.zero, new Vector2(860f, 46f));
-
-            RectTransform start = Panel(root, "Start Panel", new Color(0.08f, 0.1f, 0.14f, 0.5f));
-            Label(start, "Title", GameTitle, 80, FontStyle.Bold, Color.white, TextAnchor.MiddleCenter, center, new Vector2(0f, 205f), new Vector2(900f, 110f));
-            Label(start, "Controls",
-                "← →  или  A, D: сменить полосу\n↑,  W  или  пробел: прыжок\n↓  или  S: подкат\nНа телефоне: свайпы в те же стороны",
-                28, FontStyle.Normal, Color.white, TextAnchor.MiddleCenter, center, new Vector2(0f, 45f), new Vector2(1000f, 200f));
-            Label(start, "Legend",
-                "Жёлтый барьер перепрыгни, под красной перекладиной проедь подкатом,\nсиние стены и бирюзовые составы обходи по соседней полосе.",
-                21, FontStyle.Normal, SoftTextColor, TextAnchor.MiddleCenter, center, new Vector2(0f, -100f), new Vector2(1200f, 64f));
-            Label(start, "Prompt", "Пробел или касание экрана: начать", 32, FontStyle.Bold, AccentColor, TextAnchor.MiddleCenter, center,
-                new Vector2(0f, -205f), new Vector2(1000f, 50f));
-
-            RectTransform result = Panel(root, "Result Panel", new Color(0.08f, 0.1f, 0.14f, 0.6f));
-            Label(result, "Title", "Забег окончен", 46, FontStyle.Bold, Color.white, TextAnchor.MiddleCenter, center, new Vector2(0f, 215f), new Vector2(900f, 60f));
-            Text resultScore = Label(result, "Score", "0", 104, FontStyle.Bold, Color.white, TextAnchor.MiddleCenter, center, new Vector2(0f, 110f), new Vector2(900f, 130f));
-            Text resultDetails = Label(result, "Details", "", 28, FontStyle.Normal, SoftTextColor, TextAnchor.MiddleCenter, center, new Vector2(0f, 12f), new Vector2(1000f, 40f));
-            Text resultBest = Label(result, "Best", "", 28, FontStyle.Bold, AccentColor, TextAnchor.MiddleCenter, center, new Vector2(0f, -34f), new Vector2(1000f, 40f));
-            Button restart = MakeButton(result, "Restart Button", "Ещё раз", new Vector2(0f, -128f), new Vector2(280f, 72f));
-            Label(result, "Restart Hint", "или пробел, Enter, R", 20, FontStyle.Normal, SoftTextColor, TextAnchor.MiddleCenter, center,
-                new Vector2(0f, -194f), new Vector2(600f, 30f));
-
-            var hud = canvasObject.AddComponent<HudView>();
-            Set(hud, "startPanel", start.gameObject);
-            Set(hud, "runPanel", run.gameObject);
-            Set(hud, "resultPanel", result.gameObject);
-            Set(hud, "score", score);
-            Set(hud, "distance", distance);
-            Set(hud, "coins", coins);
-            Set(hud, "runHint", runHint.gameObject);
-            Set(hud, "resultScore", resultScore);
-            Set(hud, "resultDetails", resultDetails);
-            Set(hud, "resultBest", resultBest);
-            Set(hud, "restartButton", restart);
-            run.gameObject.SetActive(false);
-            result.gameObject.SetActive(false);
-            return hud;
-        }
-
-        // Панель во весь экран, с затемнением или прозрачная.
-        static RectTransform Panel(Transform parent, string name, Color? background)
-        {
-            var go = new GameObject(name, typeof(RectTransform));
-            var rect = go.GetComponent<RectTransform>();
-            rect.SetParent(parent, false);
-            rect.anchorMin = Vector2.zero;
-            rect.anchorMax = Vector2.one;
-            rect.offsetMin = Vector2.zero;
-            rect.offsetMax = Vector2.zero;
-            if (background.HasValue)
-            {
-                var image = go.AddComponent<Image>();
-                image.color = background.Value;
-                image.raycastTarget = false;
-            }
-            return rect;
-        }
-
-        static Text Label(Transform parent, string name, string text, int size, FontStyle style, Color color, TextAnchor alignment,
-            Vector2 anchor, Vector2 position, Vector2 box)
-        {
-            var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Text), typeof(Shadow));
-            var rect = go.GetComponent<RectTransform>();
-            rect.SetParent(parent, false);
-            rect.anchorMin = rect.anchorMax = anchor;
-            rect.pivot = new Vector2(alignment == TextAnchor.UpperLeft || alignment == TextAnchor.MiddleLeft ? 0f : 0.5f,
-                alignment == TextAnchor.UpperLeft ? 1f : 0.5f);
-            rect.anchoredPosition = position;
-            rect.sizeDelta = box;
-
-            var label = go.GetComponent<Text>();
-            label.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            label.text = text;
-            label.fontSize = size;
-            label.fontStyle = style;
-            label.color = color;
-            label.alignment = alignment;
-            label.lineSpacing = 1.15f;
-            label.raycastTarget = false;
-            label.horizontalOverflow = HorizontalWrapMode.Overflow;
-            label.verticalOverflow = VerticalWrapMode.Overflow;
-
-            var shadow = go.GetComponent<Shadow>();
-            shadow.effectColor = new Color(0f, 0f, 0f, 0.45f);
-            shadow.effectDistance = new Vector2(2f, -2f);
-            return label;
-        }
-
-        static RectTransform Backing(Transform parent, string name, Vector2 anchor, Vector2 position, Vector2 size)
-        {
-            var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-            var rect = go.GetComponent<RectTransform>();
-            rect.SetParent(parent, false);
-            rect.anchorMin = rect.anchorMax = anchor;
-            rect.anchoredPosition = position;
-            rect.sizeDelta = size;
-            var image = go.GetComponent<Image>();
-            image.sprite = AssetDatabase.GetBuiltinExtraResource<Sprite>("UI/Skin/UISprite.psd");
-            image.type = Image.Type.Sliced;
-            image.color = new Color(0.08f, 0.1f, 0.14f, 0.6f);
-            image.raycastTarget = false;
-            return rect;
-        }
-
-        static void Icon(Transform parent, string name, Vector2 anchor, Vector2 position, Vector2 size, Color color)
-        {
-            var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-            var rect = go.GetComponent<RectTransform>();
-            rect.SetParent(parent, false);
-            rect.anchorMin = rect.anchorMax = anchor;
-            rect.anchoredPosition = position;
-            rect.sizeDelta = size;
-            var image = go.GetComponent<Image>();
-            image.sprite = AssetDatabase.GetBuiltinExtraResource<Sprite>("UI/Skin/Knob.psd");
-            image.color = color;
-            image.raycastTarget = false;
-        }
-
-        static Button MakeButton(Transform parent, string name, string caption, Vector2 position, Vector2 size)
-        {
-            var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
-            var rect = go.GetComponent<RectTransform>();
-            rect.SetParent(parent, false);
-            rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 0.5f);
-            rect.anchoredPosition = position;
-            rect.sizeDelta = size;
-            var image = go.GetComponent<Image>();
-            image.sprite = AssetDatabase.GetBuiltinExtraResource<Sprite>("UI/Skin/UISprite.psd");
-            image.type = Image.Type.Sliced;
-            image.color = AccentColor;
-
-            Text label = Label(rect, "Caption", caption, 32, FontStyle.Bold, Hex("2E3440"), TextAnchor.MiddleCenter,
-                new Vector2(0.5f, 0.5f), Vector2.zero, size);
-            label.GetComponent<Shadow>().enabled = false;
-            return go.GetComponent<Button>();
-        }
-
-        static void Set(Object target, string field, Object value)
-        {
-            var serialized = new SerializedObject(target);
-            SerializedProperty property = serialized.FindProperty(field);
-            if (property == null) throw new ArgumentException($"{target.GetType().Name} has no serialized field '{field}'");
-            property.objectReferenceValue = value;
-            serialized.ApplyModifiedPropertiesWithoutUndo();
-        }
-
-        static Color Hex(string rgb)
-        {
-            ColorUtility.TryParseHtmlString("#" + rgb, out Color color);
-            return color;
         }
     }
 }

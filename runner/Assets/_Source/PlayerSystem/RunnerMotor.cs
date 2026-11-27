@@ -20,6 +20,7 @@ namespace PlayerSystem
         public bool Alive { get; private set; }
         public float Z => transform.position.z;
         public float LaneSpeed => lanes.width / move.laneChangeTime;
+        public float LaneWidth => lanes.width;
 
         public event Action<Obstacle> Crashed;
         public event Action<Coin> CoinCollected;

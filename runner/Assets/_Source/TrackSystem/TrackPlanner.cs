@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -9,6 +10,16 @@ namespace TrackSystem
         Gate,   // перекладина над дорогой: проехать подкатом
         Wall,   // стена во всю высоту: уйти на другую полосу
         Train   // длинный состав: уйти на другую полосу, стоит только на крайних полосах
+    }
+
+    // Шаблоны участков дороги. Чередуются, чтобы у забега был ритм: плотные связки и передышки.
+    public enum PatternKind
+    {
+        Scatter,  // одиночный ряд из одного-трёх препятствий
+        Slalom,   // змейка: стены во всю ширину, свободная полоса перескакивает с края на край
+        Corridor, // коридор между двумя составами, внутри барьеры и перекладины
+        Wave,     // барьеры или перекладины во всю ширину, иногда две волны подряд
+        Breather  // передышка без препятствий, монеты волной через все полосы или дугами в воздухе
     }
 
     public readonly struct ObstaclePlacement
@@ -27,121 +38,351 @@ namespace TrackSystem
 
     public readonly struct CoinPlacement
     {
-        public readonly int Lane;
+        public readonly float X;
         public readonly float Z;
         public readonly float Height;
 
-        public CoinPlacement(int lane, float z, float height)
+        public CoinPlacement(float x, float z, float height)
         {
-            Lane = lane;
+            X = x;
             Z = z;
             Height = height;
         }
     }
 
-    // Правила генерации: какие препятствия встанут в следующем ряду и где лягут монеты.
-    // Сам ничего не создаёт на сцене, поэтому проверяется обычными тестами.
+    // Правила генерации: какие препятствия встанут дальше и как лягут монеты. Сам ничего не создаёт на сцене.
     // Честность дороги:
     // - в каждом ряду хотя бы одна полоса проходима: пустая, с барьером или с перекладиной;
     // - составы стоят только на крайних полосах, поэтому средняя полоса между рядами всегда свободна
     //   и через неё можно перейти с левой полосы на правую.
+    // Монеты складываются в фигуры: плавный переход на безопасную полосу, змейка через слалом, дуга по траектории прыжка,
+    // низкая цепочка под перекладиной, волна через все полосы. Фигура, задевающая препятствие, не ставится целиком.
     public sealed class TrackPlanner
     {
         enum Cell { Free, Hurdle, Gate, Wall, Train, Covered }
 
+        struct Footprint
+        {
+            public int Lane;
+            public float Start;
+            public float End;
+            public ObstacleKind Kind;
+        }
+
+        const int MaxRows = 6;
+        const float CoinRadius = 0.35f;
+        const float ObstacleHalfWidth = 1.15f;
+        const float LowCoinHeight = 0.45f;
+
         readonly LaneLayout lanes;
         readonly TrackSettings track;
-        readonly float trainLength;
-        readonly float arcHeight;
+        readonly Func<ObstacleKind, float> lengthOf;
+        readonly float jumpHeight;
+        readonly float jumpDuration;
         readonly Cell[] cells;
+        readonly Cell[] request;
         readonly float[] trainEnds;
+        readonly Cell[][] rowCells = new Cell[MaxRows][];
+        readonly float[] rowZ = new float[MaxRows];
         readonly List<int> candidates = new List<int>();
+        readonly List<Footprint> footprints = new List<Footprint>();
+        readonly List<CoinPlacement> shape = new List<CoinPlacement>();
         System.Random random = new System.Random(1);
-        float previousRowZ;
+        List<ObstaclePlacement> obstacles;
+        List<CoinPlacement> coins;
+        int rowCount;
+        float speed;
+        float difficulty;
+        float coinCursor;
+        int coinLane;
 
-        public TrackPlanner(LaneLayout lanes, TrackSettings track, float trainLength, float jumpHeight)
+        public TrackPlanner(LaneLayout lanes, TrackSettings track, Func<ObstacleKind, float> lengthOf, float jumpHeight, float jumpDuration)
         {
             this.lanes = lanes;
             this.track = track;
-            this.trainLength = trainLength;
-            arcHeight = jumpHeight * 0.8f;
+            this.lengthOf = lengthOf;
+            this.jumpHeight = jumpHeight;
+            this.jumpDuration = jumpDuration;
             cells = new Cell[lanes.count];
+            request = new Cell[lanes.count];
             trainEnds = new float[lanes.count];
+            for (int i = 0; i < MaxRows; i++) rowCells[i] = new Cell[lanes.count];
             Reset(1);
         }
 
-        public float NextRowZ { get; private set; }
+        // Где начнётся следующий шаблон.
+        public float NextZ { get; private set; }
+        public PatternKind LastPattern { get; private set; }
 
         public void Reset(int seed)
         {
             random = new System.Random(seed);
             for (int lane = 0; lane < trainEnds.Length; lane++) trainEnds[lane] = float.NegativeInfinity;
-            NextRowZ = track.safeStart;
-            previousRowZ = 0f;
+            footprints.Clear();
+            NextZ = track.safeStart;
+            coinCursor = 4f;
+            coinLane = lanes.Middle;
+            LastPattern = PatternKind.Breather;
         }
 
-        // Расстояние до следующего ряда: время на реакцию сокращается с ростом сложности, а метры растут вместе со скоростью.
-        public float Gap(float speed, float difficulty)
+        // Расстояние между шаблонами: время на реакцию сокращается с ростом сложности, а метры растут вместе со скоростью.
+        public float Gap(float currentSpeed, float currentDifficulty)
         {
-            float time = Mathf.Lerp(track.startGapTime, track.minGapTime, Mathf.Clamp01(difficulty));
-            return Mathf.Max(track.minGap, speed * time);
+            float time = Mathf.Lerp(track.startGapTime, track.minGapTime, Mathf.Clamp01(currentDifficulty));
+            return Mathf.Max(track.minGap, currentSpeed * time);
         }
 
-        // Планирует ряд на NextRowZ и монеты перед ним, затем сдвигает NextRowZ на следующий ряд.
-        public void PlanRow(float speed, float difficulty, List<ObstaclePlacement> obstacles, List<CoinPlacement> coins)
+        // Планирует следующий шаблон с NextZ: препятствия и монеты добавляются в списки, NextZ сдвигается дальше.
+        public void PlanNext(float currentSpeed, float currentDifficulty, List<ObstaclePlacement> obstacleOutput, List<CoinPlacement> coinOutput)
         {
-            float z = NextRowZ;
-            difficulty = Mathf.Clamp01(difficulty);
-            FillRow(z, difficulty);
+            obstacles = obstacleOutput;
+            coins = coinOutput;
+            speed = Mathf.Max(1f, currentSpeed);
+            difficulty = Mathf.Clamp01(currentDifficulty);
+            rowCount = 0;
+
+            PatternKind pattern = PickPattern();
+            float end = pattern switch
+            {
+                PatternKind.Slalom => Slalom(NextZ),
+                PatternKind.Corridor => Corridor(NextZ),
+                PatternKind.Wave => Wave(NextZ),
+                PatternKind.Breather => Breather(NextZ),
+                _ => Scatter(NextZ)
+            };
+
+            LastPattern = pattern;
+            float breath = pattern == PatternKind.Scatter || pattern == PatternKind.Breather ? 1f : 1.3f;
+            NextZ = end + Gap(speed, difficulty) * breath;
+            footprints.RemoveAll(footprint => footprint.End < end - 80f);
+        }
+
+        PatternKind PickPattern()
+        {
+            if (lanes.count < 3) return PatternKind.Scatter;
+
+            float scatter = Mathf.Lerp(3.2f, 1.4f, difficulty);
+            float wave = difficulty >= 0.08f ? 0.75f : 0f;
+            float slalom = difficulty >= 0.15f ? Mathf.Lerp(0.7f, 1.3f, difficulty) : 0f;
+            float corridor = difficulty >= 0.3f && SidesFree(NextZ) ? Mathf.Lerp(0.6f, 1.1f, difficulty) : 0f;
+            bool afterIntense = LastPattern == PatternKind.Slalom || LastPattern == PatternKind.Corridor || LastPattern == PatternKind.Wave;
+            float breather = LastPattern == PatternKind.Breather ? 0f : afterIntense ? 0.9f : 0.2f;
+
+            // Один и тот же особый шаблон дважды подряд не идёт.
+            if (LastPattern == PatternKind.Wave) wave = 0f;
+            if (LastPattern == PatternKind.Slalom) slalom = 0f;
+            if (LastPattern == PatternKind.Corridor) corridor = 0f;
+
+            double roll = random.NextDouble() * (scatter + wave + slalom + corridor + breather);
+            if ((roll -= scatter) < 0) return PatternKind.Scatter;
+            if ((roll -= wave) < 0) return PatternKind.Wave;
+            if ((roll -= slalom) < 0) return PatternKind.Slalom;
+            if ((roll -= corridor) < 0) return PatternKind.Corridor;
+            return PatternKind.Breather;
+        }
+
+        // ---------- Шаблоны ----------
+
+        float Scatter(float z)
+        {
+            candidates.Clear();
+            for (int lane = 0; lane < lanes.count; lane++)
+            {
+                if (trainEnds[lane] <= z) candidates.Add(lane);
+            }
+            int count = Mathf.Min(ObstacleCount(), candidates.Count);
+            for (int i = 0; i < count; i++)
+            {
+                int pick = random.Next(candidates.Count);
+                request[candidates[pick]] = PickKind(candidates[pick]);
+                candidates.RemoveAt(pick);
+            }
+            Row(z);
+
+            int coinRowLane = PassableLane(0, coinLane);
+            LeadIn(RowShapeStart(0, coinRowLane), coinRowLane);
+            ThroughRow(0, coinRowLane);
+            return z;
+        }
+
+        float Slalom(float z)
+        {
+            int rows = difficulty > 0.6f ? 4 : 3;
+            float spacing = Mathf.Max(track.minGap * 0.9f, speed * Mathf.Lerp(1f, 0.72f, difficulty));
+            int open = OpenLane(z, random.Next(2) == 0 ? 0 : lanes.count - 1);
+            var openLanes = new int[rows];
+            for (int i = 0; i < rows; i++)
+            {
+                float rowAt = z + i * spacing;
+                open = OpenLane(rowAt, i == 0 ? open : NextOpenLane(open));
+                openLanes[i] = open;
+                for (int lane = 0; lane < lanes.count; lane++)
+                {
+                    if (lane == open) continue;
+                    bool mixed = difficulty > 0.55f && random.NextDouble() < 0.25;
+                    request[lane] = mixed ? (random.NextDouble() < 0.5 ? Cell.Hurdle : Cell.Gate) : Cell.Wall;
+                }
+                Row(rowAt);
+            }
+
+            // Змейка из монет: через свободную полосу ряда и плавно к свободной полосе следующего.
+            float from = rowZ[0] - 2.4f;
+            LeadIn(from, openLanes[0]);
+            for (int i = 0; i < rows; i++)
+            {
+                shape.Clear();
+                float x = lanes.X(openLanes[i]);
+                float last = AddLine(x, from, rowZ[i] + 1.6f, track.coinHeight);
+                if (i + 1 < rows)
+                {
+                    last = AddSwitch(x, lanes.X(openLanes[i + 1]), Mathf.Max(last + track.coinSpacing, rowZ[i] + 3.2f), rowZ[i + 1] - 2.6f);
+                    from = last + track.coinSpacing;
+                }
+                CommitShape();
+            }
+            coinLane = openLanes[rows - 1];
+            coinCursor = Mathf.Max(coinCursor, rowZ[rows - 1] + 3f);
+            return rowZ[rows - 1];
+        }
+
+        float Corridor(float z)
+        {
+            int middle = lanes.Middle;
+            request[0] = Cell.Train;
+            request[lanes.count - 1] = Cell.Train;
+            Row(z);
+
+            float trainEnd = z + lengthOf(ObstacleKind.Train);
+            float first = z + Mathf.Max(5f, speed * 0.3f);
+            float step = Mathf.Max(10f, speed * 0.6f);
+            int inner = difficulty > 0.55f ? 2 : 1;
+            for (int i = 0; i < inner; i++)
+            {
+                float innerZ = first + i * step;
+                if (innerZ > trainEnd - 4f) break;
+                request[middle] = random.NextDouble() < 0.5 ? Cell.Hurdle : Cell.Gate;
+                Row(innerZ);
+            }
+
+            // Цепочка монет по коридору: дуги над барьерами, низко под перекладинами.
+            float cursor = z - 2.4f;
+            LeadIn(cursor, middle);
+            float x = lanes.X(middle);
+            shape.Clear();
+            for (int i = 1; i < rowCount; i++)
+            {
+                float obstacleZ = rowZ[i];
+                bool hurdle = rowCells[i][middle] == Cell.Hurdle;
+                float half = hurdle ? ArcHalfLength() : 1.6f;
+                AddLine(x, cursor, obstacleZ - half - 0.8f, track.coinHeight);
+                if (hurdle) AddArc(x, obstacleZ + lengthOf(ObstacleKind.Hurdle) * 0.5f);
+                else AddLine(x, obstacleZ - 1.4f, obstacleZ + 1.8f, LowCoinHeight);
+                cursor = obstacleZ + half + 1.2f;
+            }
+            AddLine(x, cursor, trainEnd - 1f, track.coinHeight);
+            CommitShape();
+
+            coinLane = middle;
+            coinCursor = Mathf.Max(coinCursor, trainEnd);
+            return Mathf.Max(rowZ[rowCount - 1], z + lengthOf(ObstacleKind.Train) * 0.5f);
+        }
+
+        float Wave(float z)
+        {
+            Cell first = random.NextDouble() < 0.55 ? Cell.Hurdle : Cell.Gate;
+            for (int lane = 0; lane < lanes.count; lane++) request[lane] = first;
+            Row(z);
+
+            float end = z;
+            if (difficulty > 0.4f && random.NextDouble() < 0.5)
+            {
+                end = z + Mathf.Max(11f, speed * 0.65f);
+                Cell second = first == Cell.Hurdle ? Cell.Gate : Cell.Hurdle;
+                for (int lane = 0; lane < lanes.count; lane++) request[lane] = second;
+                Row(end);
+            }
+
+            int coinRowLane = PassableLane(0, random.Next(lanes.count));
+            LeadIn(RowShapeStart(0, coinRowLane), coinRowLane);
+            for (int i = 0; i < rowCount; i++) ThroughRow(i, coinRowLane);
+            return end;
+        }
+
+        float Breather(float z)
+        {
+            float length = Mathf.Max(24f, speed * 1.7f);
+            float start = Mathf.Max(coinCursor, z - 6f);
+            float end = z + length;
+
+            shape.Clear();
+            if (random.NextDouble() < 0.6)
+            {
+                AddSine(start, end);
+            }
+            else
+            {
+                // Монеты в воздухе: за ними нужно прыгать.
+                int lane = random.Next(lanes.count);
+                float half = ArcHalfLength();
+                float x = lanes.X(lane);
+                for (float center = start + half + 2f; center + half < end; center += half * 2f + 4f) AddArc(x, center);
+                coinLane = lane;
+            }
+            if (!CommitShape())
+            {
+                shape.Clear();
+                AddLine(lanes.X(lanes.Middle), start, end, track.coinHeight);
+                if (CommitShape()) coinLane = lanes.Middle;
+            }
+            coinCursor = Mathf.Max(coinCursor, end);
+            return z + length * 0.6f;
+        }
+
+        // ---------- Ряды ----------
+
+        // Ставит ряд на z из request: полосы под составом пропускаются, хотя бы одна полоса остаётся проходимой.
+        void Row(float z)
+        {
+            for (int lane = 0; lane < cells.Length; lane++)
+            {
+                Cell wanted = request[lane];
+                if (wanted == Cell.Train && lane == lanes.Middle) wanted = Cell.Wall;
+                cells[lane] = trainEnds[lane] > z ? Cell.Covered : wanted;
+                request[lane] = Cell.Free;
+            }
             EnsurePassable();
 
             for (int lane = 0; lane < cells.Length; lane++)
             {
-                switch (cells[lane])
-                {
-                    case Cell.Hurdle:
-                        obstacles.Add(new ObstaclePlacement(ObstacleKind.Hurdle, lane, z));
-                        break;
-                    case Cell.Gate:
-                        obstacles.Add(new ObstaclePlacement(ObstacleKind.Gate, lane, z));
-                        break;
-                    case Cell.Wall:
-                        obstacles.Add(new ObstaclePlacement(ObstacleKind.Wall, lane, z));
-                        break;
-                    case Cell.Train:
-                        obstacles.Add(new ObstaclePlacement(ObstacleKind.Train, lane, z));
-                        trainEnds[lane] = z + trainLength;
-                        break;
-                }
+                if (!TryKind(cells[lane], out ObstacleKind kind)) continue;
+                obstacles.Add(new ObstaclePlacement(kind, lane, z));
+                float end = z + lengthOf(kind);
+                footprints.Add(new Footprint { Lane = lane, Start = z, End = end, Kind = kind });
+                if (kind == ObstacleKind.Train) trainEnds[lane] = end;
             }
 
-            PlanCoins(z, coins);
-            previousRowZ = z;
-            NextRowZ = z + Gap(speed, difficulty);
+            if (rowCount >= MaxRows) return;
+            Array.Copy(cells, rowCells[rowCount], cells.Length);
+            rowZ[rowCount] = z;
+            rowCount++;
         }
 
-        void FillRow(float z, float difficulty)
+        // Если закрыты все полосы, одна стена или состав становится барьером или перекладиной.
+        // Средняя полоса никогда не занята составом, поэтому заменить всегда есть что.
+        void EnsurePassable()
         {
             candidates.Clear();
             for (int lane = 0; lane < cells.Length; lane++)
             {
-                bool covered = trainEnds[lane] > z;
-                cells[lane] = covered ? Cell.Covered : Cell.Free;
-                if (!covered) candidates.Add(lane);
+                if (IsPassable(cells[lane])) return;
+                if (cells[lane] == Cell.Wall || cells[lane] == Cell.Train) candidates.Add(lane);
             }
-
-            int count = Mathf.Min(ObstacleCount(difficulty), candidates.Count);
-            for (int i = 0; i < count; i++)
-            {
-                int pick = random.Next(candidates.Count);
-                int lane = candidates[pick];
-                candidates.RemoveAt(pick);
-                cells[lane] = PickKind(lane, difficulty);
-            }
+            int pick = candidates[random.Next(candidates.Count)];
+            cells[pick] = random.NextDouble() < 0.5 ? Cell.Hurdle : Cell.Gate;
         }
 
         // В начале по одному препятствию в ряд, потом всё чаще по два, ближе к максимуму бывают и три.
-        int ObstacleCount(float difficulty)
+        int ObstacleCount()
         {
             double roll = random.NextDouble();
             if (difficulty < 0.12f) return 1;
@@ -149,7 +390,7 @@ namespace TrackSystem
             return roll < 0.15 + difficulty * 0.35 ? 3 : 2;
         }
 
-        Cell PickKind(int lane, float difficulty)
+        Cell PickKind(int lane)
         {
             const float Wall = 1f;
             const float Hurdle = 1f;
@@ -163,60 +404,230 @@ namespace TrackSystem
             return Cell.Train;
         }
 
-        // Если закрыты все полосы, одна стена или состав становится барьером или перекладиной.
-        // Средняя полоса никогда не занята составом, поэтому заменить всегда есть что.
-        void EnsurePassable()
-        {
-            candidates.Clear();
-            for (int lane = 0; lane < cells.Length; lane++)
-            {
-                if (IsPassable(cells[lane])) return;
-                if (cells[lane] == Cell.Wall || cells[lane] == Cell.Train) candidates.Add(lane);
-            }
+        bool SidesFree(float z) => trainEnds[0] <= z && trainEnds[lanes.count - 1] <= z;
 
-            int pick = candidates[random.Next(candidates.Count)];
-            cells[pick] = random.NextDouble() < 0.5 ? Cell.Hurdle : Cell.Gate;
+        // Полоса, не занятая составом на z: нужная, если свободна, иначе ближайшая к ней.
+        int OpenLane(float z, int wanted)
+        {
+            int best = lanes.Middle;
+            int bestDistance = int.MaxValue;
+            for (int lane = 0; lane < lanes.count; lane++)
+            {
+                if (trainEnds[lane] > z) continue;
+                int distance = Mathf.Abs(lane - wanted);
+                if (distance >= bestDistance) continue;
+                best = lane;
+                bestDistance = distance;
+            }
+            return best;
         }
 
-        // Монеты идут цепочкой по одной проходимой полосе от прошлого ряда к этому.
-        // Над барьером цепочка поднимается дугой прыжка, под перекладиной монеты лежат низко, на пустой полосе цепочка проходит ряд насквозь.
-        void PlanCoins(float z, List<CoinPlacement> coins)
+        // Следующая свободная полоса змейки: с края чаще на противоположный край, из середины на любой край.
+        int NextOpenLane(int open)
         {
-            if (random.NextDouble() >= track.coinChance) return;
-            float start = previousRowZ + 3f;
+            int last = lanes.count - 1;
+            if (open == 0 || open == last) return random.NextDouble() < 0.75 ? last - open : lanes.Middle;
+            return random.Next(2) == 0 ? 0 : last;
+        }
 
-            candidates.Clear();
-            for (int lane = 0; lane < cells.Length; lane++)
+        // Проходимая полоса ряда: нужная, если проходима, иначе ближайшая к ней.
+        int PassableLane(int row, int wanted)
+        {
+            Cell[] row0 = rowCells[row];
+            int best = lanes.Middle;
+            int bestDistance = int.MaxValue;
+            for (int lane = 0; lane < lanes.count; lane++)
             {
-                if (IsPassable(cells[lane]) && trainEnds[lane] <= start) candidates.Add(lane);
+                if (!IsPassable(row0[lane])) continue;
+                int distance = Mathf.Abs(lane - wanted);
+                if (distance >= bestDistance) continue;
+                best = lane;
+                bestDistance = distance;
             }
-            if (candidates.Count == 0) return;
+            return best;
+        }
 
-            int coinLane = candidates[random.Next(candidates.Count)];
-            Cell cell = cells[coinLane];
-            float end = cell == Cell.Free ? z + 3f : z - 4.5f;
-            for (float coinZ = start; coinZ <= end; coinZ += track.coinSpacing)
+        // ---------- Монеты ----------
+
+        // Подводка к ряду: цепочка от места, где кончились прошлые монеты, к проходимой полосе ряда.
+        // Если полоса другая, цепочка плавно перетекает на неё и подсказывает, куда уходить.
+        // Заканчивается за шаг до shapeStart, где начинаются монеты самого ряда.
+        void LeadIn(float shapeStart, int targetLane)
+        {
+            float end = shapeStart - track.coinSpacing;
+            float start = Mathf.Max(coinCursor, end - 26f);
+            if (end - start < 6f || random.NextDouble() > track.coinChance)
             {
-                coins.Add(new CoinPlacement(coinLane, coinZ, track.coinHeight));
+                coinLane = targetLane;
+                return;
             }
 
-            if (cell == Cell.Hurdle)
+            float target = lanes.X(targetLane);
+            shape.Clear();
+            if (coinLane != targetLane && random.NextDouble() < 0.85)
             {
-                for (int i = -2; i <= 2; i++)
-                {
-                    float lift = 1f - Mathf.Abs(i) / 3f;
-                    coins.Add(new CoinPlacement(coinLane, z + 0.2f + i * 1.4f, track.coinHeight + arcHeight * lift));
-                }
+                AddSwitch(lanes.X(coinLane), target, start, end);
             }
-            else if (cell == Cell.Gate)
+            else
             {
-                for (int i = -1; i <= 1; i++)
-                {
-                    coins.Add(new CoinPlacement(coinLane, z + 0.15f + i * 1.2f, 0.45f));
-                }
+                int count = 5 + random.Next(5);
+                AddLine(target, Mathf.Max(start, end - track.coinSpacing * (count - 1)), end, track.coinHeight);
             }
+
+            if (!CommitShape())
+            {
+                shape.Clear();
+                AddLine(target, Mathf.Max(start, end - track.coinSpacing * 5f), end, track.coinHeight);
+                CommitShape();
+            }
+            coinLane = targetLane;
+        }
+
+        // Монеты на самом ряду: дуга над барьером, низкая цепочка под перекладиной, короткая цепочка через пустую полосу.
+        void ThroughRow(int row, int lane)
+        {
+            float z = rowZ[row];
+            coinCursor = Mathf.Max(coinCursor, z + 3f);
+            if (random.NextDouble() > track.coinChance + 0.1) return;
+
+            float x = lanes.X(lane);
+            shape.Clear();
+            switch (rowCells[row][lane])
+            {
+                case Cell.Hurdle:
+                    AddArc(x, z + lengthOf(ObstacleKind.Hurdle) * 0.5f);
+                    break;
+                case Cell.Gate:
+                    AddLine(x, z - 1.4f, z + 1.8f, LowCoinHeight);
+                    break;
+                case Cell.Free:
+                    AddLine(x, z - 2.4f, z + 4f, track.coinHeight);
+                    break;
+                default:
+                    return;
+            }
+            if (CommitShape()) coinLane = lane;
+        }
+
+        // Откуда начинаются монеты ряда на этой полосе: у дуги раньше, у низкой цепочки и пустой полосы ближе к ряду.
+        float RowShapeStart(int row, int lane)
+        {
+            float z = rowZ[row];
+            return rowCells[row][lane] switch
+            {
+                Cell.Hurdle => z + lengthOf(ObstacleKind.Hurdle) * 0.5f - ArcHalfLength(),
+                Cell.Gate => z - 1.4f,
+                _ => z - 2.4f
+            };
+        }
+
+        float ArcHalfLength() => speed * jumpDuration * 0.5f * 0.85f;
+
+        // Дуга по траектории прыжка: если прыгнуть вовремя, монеты собираются сами.
+        void AddArc(float x, float centerZ)
+        {
+            float half = ArcHalfLength();
+            int count = Mathf.Max(5, Mathf.RoundToInt(half * 2f / track.coinSpacing)) | 1;
+            for (int i = 0; i < count; i++)
+            {
+                float u = i / (float)(count - 1) * 2f - 1f;
+                shape.Add(new CoinPlacement(x, centerZ + u * half, track.coinHeight + jumpHeight * 0.85f * (1f - u * u)));
+            }
+        }
+
+        // Возвращает Z последней монеты, чтобы следующая часть фигуры продолжила шаг без наложения.
+        float AddLine(float x, float start, float end, float height)
+        {
+            float last = start - track.coinSpacing;
+            for (float z = start; z <= end + 0.01f; z += track.coinSpacing)
+            {
+                shape.Add(new CoinPlacement(x, z, height));
+                last = z;
+            }
+            return last;
+        }
+
+        // Плавный переход между полосами по S-кривой.
+        float AddSwitch(float fromX, float toX, float start, float end)
+        {
+            float last = start - track.coinSpacing;
+            if (end <= start) return last;
+            for (float z = start; z <= end + 0.01f; z += track.coinSpacing)
+            {
+                float t = Mathf.InverseLerp(start, end, z);
+                shape.Add(new CoinPlacement(Mathf.Lerp(fromX, toX, t * t * (3f - 2f * t)), z, track.coinHeight));
+                last = z;
+            }
+            return last;
+        }
+
+        // Волна через все полосы.
+        void AddSine(float start, float end)
+        {
+            float amplitude = (lanes.count - 1) * 0.5f * lanes.width;
+            float period = Mathf.Max(18f, speed * 1.3f);
+            float phase = random.NextDouble() < 0.5 ? 0f : Mathf.PI;
+            float center = lanes.X(lanes.Middle);
+            for (float z = start; z <= end + 0.01f; z += track.coinSpacing)
+            {
+                float x = center + amplitude * Mathf.Sin(phase + (z - start) / period * Mathf.PI * 2f);
+                shape.Add(new CoinPlacement(x, z, track.coinHeight));
+            }
+        }
+
+        // Фигура ставится целиком, только если ни одна монета не задевает препятствие.
+        bool CommitShape()
+        {
+            if (shape.Count == 0) return false;
+            foreach (CoinPlacement coin in shape)
+            {
+                if (!IsClear(coin)) return false;
+            }
+            float last = coinCursor;
+            foreach (CoinPlacement coin in shape)
+            {
+                coins.Add(coin);
+                last = Mathf.Max(last, coin.Z);
+            }
+            coinCursor = last + track.coinSpacing;
+            return true;
+        }
+
+        bool IsClear(CoinPlacement coin)
+        {
+            foreach (Footprint footprint in footprints)
+            {
+                if (Mathf.Abs(coin.X - lanes.X(footprint.Lane)) > ObstacleHalfWidth + CoinRadius) continue;
+                if (coin.Z < footprint.Start - 0.7f || coin.Z > footprint.End + 0.7f) continue;
+                if (footprint.Kind == ObstacleKind.Hurdle && coin.Height > 1.35f) continue;
+                if (footprint.Kind == ObstacleKind.Gate && coin.Height < 0.7f) continue;
+                return false;
+            }
+            return true;
         }
 
         static bool IsPassable(Cell cell) => cell == Cell.Free || cell == Cell.Hurdle || cell == Cell.Gate;
+
+        static bool TryKind(Cell cell, out ObstacleKind kind)
+        {
+            switch (cell)
+            {
+                case Cell.Hurdle:
+                    kind = ObstacleKind.Hurdle;
+                    return true;
+                case Cell.Gate:
+                    kind = ObstacleKind.Gate;
+                    return true;
+                case Cell.Wall:
+                    kind = ObstacleKind.Wall;
+                    return true;
+                case Cell.Train:
+                    kind = ObstacleKind.Train;
+                    return true;
+                default:
+                    kind = ObstacleKind.Hurdle;
+                    return false;
+            }
+        }
     }
 }

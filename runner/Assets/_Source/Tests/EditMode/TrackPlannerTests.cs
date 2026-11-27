@@ -1,127 +1,158 @@
 using System.Collections.Generic;
+using System.Linq;
 using NUnit.Framework;
 using TrackSystem;
+using UnityEngine;
 
 namespace RunnerTests.EditMode
 {
-    // Правила генерации дороги: тысячи рядов на разной сложности, и ни один не должен быть непроходимым.
+    // Правила генерации дороги: тысячи шаблонов на разной сложности, и ни один ряд не должен быть непроходимым.
     public sealed class TrackPlannerTests
     {
         const float TrainLength = 24f;
-        const float WallDepth = 1f;
 
         LaneLayout lanes;
         TrackSettings track;
         TrackPlanner planner;
+
+        static float LengthOf(ObstacleKind kind)
+        {
+            return kind switch
+            {
+                ObstacleKind.Hurdle => 0.4f,
+                ObstacleKind.Gate => 0.3f,
+                ObstacleKind.Wall => 1f,
+                _ => TrainLength
+            };
+        }
 
         [SetUp]
         public void SetUp()
         {
             lanes = new LaneLayout();
             track = new TrackSettings();
-            planner = new TrackPlanner(lanes, track, TrainLength, 1.5f);
+            planner = new TrackPlanner(lanes, track, LengthOf, 1.5f, 0.6f);
         }
 
         [Test]
-        public void FirstRowStandsAfterTheSafeRunway()
+        public void FirstPatternStartsAfterTheSafeRunway()
         {
             planner.Reset(42);
-            Assert.AreEqual(track.safeStart, planner.NextRowZ);
+            Assert.AreEqual(track.safeStart, planner.NextZ);
         }
 
         [Test]
         public void EveryRowLeavesAPassableLane([Values(1, 2, 3, 4, 5)] int seed)
         {
-            planner.Reset(seed);
-            var random = new System.Random(seed);
+            Plan(seed, 1500, out List<ObstaclePlacement> obstacles, out _, out _);
             var trains = new List<ObstaclePlacement>();
-            var obstacles = new List<ObstaclePlacement>();
-            var coins = new List<CoinPlacement>();
 
-            for (int row = 0; row < 3000; row++)
+            foreach (IGrouping<float, ObstaclePlacement> row in obstacles.GroupBy(o => o.Z).OrderBy(g => g.Key))
             {
-                obstacles.Clear();
-                coins.Clear();
-                float z = planner.NextRowZ;
-                float difficulty = (float)random.NextDouble();
-                planner.PlanRow(11f + 13f * difficulty, difficulty, obstacles, coins);
-
+                float z = row.Key;
                 var blocked = new bool[lanes.count];
                 foreach (ObstaclePlacement train in trains)
                 {
                     if (train.Z < z && train.Z + TrainLength > z) blocked[train.Lane] = true;
                 }
 
-                foreach (ObstaclePlacement obstacle in obstacles)
+                foreach (ObstaclePlacement obstacle in row)
                 {
-                    Assert.AreEqual(z, obstacle.Z, "Все препятствия ряда стоят на одной линии");
-                    Assert.IsFalse(blocked[obstacle.Lane], $"Ряд {row}: препятствие на полосе, которую ещё занимает состав");
+                    Assert.IsFalse(blocked[obstacle.Lane], $"На {z:0.0} м препятствие на полосе, которую ещё занимает состав");
                     if (obstacle.Kind == ObstacleKind.Wall || obstacle.Kind == ObstacleKind.Train) blocked[obstacle.Lane] = true;
                     if (obstacle.Kind != ObstacleKind.Train) continue;
                     Assert.AreNotEqual(lanes.Middle, obstacle.Lane, "Составы стоят только на крайних полосах");
                     trains.Add(obstacle);
                 }
 
-                Assert.Contains(false, blocked, $"Ряд {row} на {z:0} м закрыт полностью");
+                Assert.Contains(false, blocked, $"Ряд на {z:0.0} м закрыт полностью");
             }
         }
 
         [Test]
-        public void CoinsNeverLieInsideWallsOrTrains([Values(7, 8, 9)] int seed)
+        public void ObstaclesInOneLaneLeaveTimeToReact([Values(11, 12)] int seed)
         {
-            planner.Reset(seed);
-            var random = new System.Random(seed);
-            var allObstacles = new List<ObstaclePlacement>();
-            var allCoins = new List<CoinPlacement>();
-            var obstacles = new List<ObstaclePlacement>();
-            var coins = new List<CoinPlacement>();
-            for (int row = 0; row < 1500; row++)
+            Plan(seed, 1500, out List<ObstaclePlacement> obstacles, out _, out _);
+            foreach (IGrouping<int, ObstaclePlacement> lane in obstacles.Where(o => o.Kind != ObstacleKind.Train).GroupBy(o => o.Lane))
             {
-                obstacles.Clear();
-                coins.Clear();
-                float difficulty = (float)random.NextDouble();
-                planner.PlanRow(11f + 13f * difficulty, difficulty, obstacles, coins);
-                allObstacles.AddRange(obstacles);
-                allCoins.AddRange(coins);
-            }
-
-            Assert.Greater(allCoins.Count, 1000, "Монеты должны появляться регулярно");
-            foreach (CoinPlacement coin in allCoins)
-            {
-                foreach (ObstaclePlacement obstacle in allObstacles)
+                float previous = float.NegativeInfinity;
+                foreach (float z in lane.Select(o => o.Z).OrderBy(z => z))
                 {
-                    if (obstacle.Lane != coin.Lane) continue;
-                    if (obstacle.Kind == ObstacleKind.Wall || obstacle.Kind == ObstacleKind.Train)
+                    Assert.GreaterOrEqual(z - previous, 5f, $"Полоса {lane.Key}: препятствия на {previous:0.0} и {z:0.0} м слишком близко");
+                    previous = z;
+                }
+            }
+        }
+
+        [Test]
+        public void CoinsNeverTouchObstacles([Values(7, 8, 9)] int seed)
+        {
+            Plan(seed, 1200, out List<ObstaclePlacement> obstacles, out List<CoinPlacement> coins, out _);
+            Assert.Greater(coins.Count, 2000, "Монеты должны появляться регулярно");
+
+            foreach (CoinPlacement coin in coins)
+            {
+                foreach (ObstaclePlacement obstacle in obstacles)
+                {
+                    if (Mathf.Abs(coin.X - lanes.X(obstacle.Lane)) > 1.5f) continue;
+                    if (coin.Z < obstacle.Z - 0.6f || coin.Z > obstacle.Z + LengthOf(obstacle.Kind) + 0.6f) continue;
+                    if (obstacle.Kind == ObstacleKind.Hurdle)
                     {
-                        float depth = obstacle.Kind == ObstacleKind.Train ? TrainLength : WallDepth;
-                        bool inside = coin.Z > obstacle.Z - 0.5f && coin.Z < obstacle.Z + depth + 0.5f;
-                        Assert.IsFalse(inside, $"Монета на {coin.Z:0.0} м внутри препятствия {obstacle.Kind} на {obstacle.Z:0.0} м");
+                        Assert.Greater(coin.Height, 1.35f, $"Монета на {coin.Z:0.0} м внутри барьера");
                     }
-                    else if (obstacle.Kind == ObstacleKind.Hurdle && coin.Z > obstacle.Z - 0.6f && coin.Z < obstacle.Z + 1f)
+                    else if (obstacle.Kind == ObstacleKind.Gate)
                     {
-                        Assert.Greater(coin.Height, 1.3f, "Над барьером монеты висят выше него");
+                        Assert.Less(coin.Height, 0.7f, $"Монета на {coin.Z:0.0} м внутри перекладины");
+                    }
+                    else
+                    {
+                        Assert.Fail($"Монета на {coin.Z:0.0} м внутри {obstacle.Kind} на {obstacle.Z:0.0} м");
                     }
                 }
             }
         }
 
         [Test]
-        public void RowsComeFasterAsDifficultyGrows()
+        public void CoinsFormCurvesArcsAndLowLinesNotOnlyStraightLines()
+        {
+            Plan(21, 800, out _, out List<CoinPlacement> coins, out _);
+            float between = coins.Count(c => Mathf.Abs(c.X - lanes.X(Nearest(c.X))) > 0.3f) / (float)coins.Count;
+            float high = coins.Count(c => c.Height > 1.4f) / (float)coins.Count;
+            float low = coins.Count(c => c.Height < 0.6f) / (float)coins.Count;
+
+            Assert.Greater(between, 0.1f, "Часть монет лежит между полосами: переходы и волны");
+            Assert.Greater(high, 0.05f, "Часть монет висит в воздухе: дуги прыжков");
+            Assert.Greater(low, 0.01f, "Часть монет лежит низко под перекладинами");
+        }
+
+        [Test]
+        public void EveryPatternAppears()
+        {
+            Plan(3, 600, out _, out _, out List<PatternKind> patterns);
+            foreach (PatternKind kind in System.Enum.GetValues(typeof(PatternKind)))
+            {
+                Assert.Contains(kind, patterns, $"Шаблон {kind} не появился ни разу");
+            }
+        }
+
+        [Test]
+        public void PatternsComeFasterAsDifficultyGrows()
         {
             const float Speed = 20f;
             float easy = planner.Gap(Speed, 0f) / Speed;
             float hard = planner.Gap(Speed, 1f) / Speed;
             Assert.Greater(easy, hard);
             Assert.AreEqual(track.minGapTime, hard, 1e-4f);
-            Assert.AreEqual(track.minGap, planner.Gap(1f, 1f), 1e-4f, "На малой скорости ряды не ближе minGap");
+            Assert.AreEqual(track.minGap, planner.Gap(1f, 1f), 1e-4f, "На малой скорости шаблоны не ближе minGap");
         }
 
         [Test]
         public void SameSeedBuildsTheSameTrack()
         {
-            List<ObstaclePlacement> first = Plan(5, 200);
-            List<ObstaclePlacement> second = Plan(5, 200);
+            Plan(5, 200, out List<ObstaclePlacement> first, out List<CoinPlacement> firstCoins, out _);
+            Plan(5, 200, out List<ObstaclePlacement> second, out List<CoinPlacement> secondCoins, out _);
             Assert.AreEqual(first.Count, second.Count);
+            Assert.AreEqual(firstCoins.Count, secondCoins.Count);
             for (int i = 0; i < first.Count; i++)
             {
                 Assert.AreEqual(first[i].Kind, second[i].Kind);
@@ -130,13 +161,29 @@ namespace RunnerTests.EditMode
             }
         }
 
-        List<ObstaclePlacement> Plan(int seed, int rows)
+        // Шаблоны подряд на сложности, которая растёт от нуля до максимума и держится там, как в настоящем забеге.
+        void Plan(int seed, int count, out List<ObstaclePlacement> obstacles, out List<CoinPlacement> coins, out List<PatternKind> patterns)
         {
             planner.Reset(seed);
-            var obstacles = new List<ObstaclePlacement>();
-            var coins = new List<CoinPlacement>();
-            for (int row = 0; row < rows; row++) planner.PlanRow(15f, row / (float)rows, obstacles, coins);
-            return obstacles;
+            obstacles = new List<ObstaclePlacement>();
+            coins = new List<CoinPlacement>();
+            patterns = new List<PatternKind>();
+            for (int i = 0; i < count; i++)
+            {
+                float difficulty = Mathf.Clamp01(i / (count * 0.4f));
+                planner.PlanNext(11f + 13f * difficulty, difficulty, obstacles, coins);
+                patterns.Add(planner.LastPattern);
+            }
+        }
+
+        int Nearest(float x)
+        {
+            int best = 0;
+            for (int lane = 1; lane < lanes.count; lane++)
+            {
+                if (Mathf.Abs(lanes.X(lane) - x) < Mathf.Abs(lanes.X(best) - x)) best = lane;
+            }
+            return best;
         }
     }
 }

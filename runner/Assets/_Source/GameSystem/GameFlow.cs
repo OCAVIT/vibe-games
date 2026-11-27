@@ -10,14 +10,14 @@ namespace GameSystem
 {
     public enum RunState
     {
-        Ready,   // стартовый экран с подсказкой
+        Ready,   // заставка с подсказкой
         Running, // забег
         Crashed, // удар: короткая пауза перед итогом
         Result   // итог и кнопка нового забега
     }
 
     // Игровой цикл: старт по нажатию, забег, столкновение, итог, новый забег.
-    // Каждый кадр передаёт команды игрока бегуну, разгоняет забег, достраивает дорогу и обновляет счёт на экране.
+    // Каждый кадр передаёт команды игрока бегуну, разгоняет забег, достраивает дорогу и обновляет экран.
     public sealed class GameFlow : MonoBehaviour
     {
         [SerializeField] RunnerSettings settings;
@@ -28,16 +28,15 @@ namespace GameSystem
         [SerializeField] HudView hud;
 
         [Tooltip("Пауза между ударом и экраном итога, с")]
-        [SerializeField] float resultDelay = 0.9f;
-
-        [Tooltip("Сколько секунд в начале забега видна подсказка по управлению")]
-        [SerializeField] float hintTime = 6f;
+        [SerializeField] float resultDelay = 1.1f;
 
         [Tooltip("0: каждый забег новая дорога. Другое число: всегда одна и та же дорога, удобно для отладки")]
         [SerializeField] int seed;
 
         readonly IBestScoreStore bestScore = new PlayerPrefsBestScore();
         float stateTime;
+        int best;
+        bool recordAnnounced;
 
         public RunState State { get; private set; }
         public RunPace Pace { get; private set; }
@@ -56,14 +55,18 @@ namespace GameSystem
             Score = new RunScore(settings.score);
             runner.Init(settings.lanes, settings.move);
             runner.Crashed += OnCrashed;
-            runner.CoinCollected += _ => Score.AddCoin();
+            runner.CoinCollected += OnCoinCollected;
             runnerView.Bind(runner);
-            track.Init(settings.lanes, settings.track, settings.move.jumpHeight);
+            followCamera.Bind(runner);
+            track.Init(settings.lanes, settings.track, settings.move.jumpHeight, settings.move.jumpDuration);
+            hud.StartClicked += StartRun;
             hud.RestartClicked += Restart;
 
+            best = bestScore.Load();
             PrepareRun();
             SetState(RunState.Ready);
-            hud.ShowStart();
+            hud.ShowStart(best);
+            followCamera.ShowIntro();
         }
 
         void Update()
@@ -95,6 +98,7 @@ namespace GameSystem
             if (State != RunState.Ready) return;
             SetState(RunState.Running);
             hud.ShowRun();
+            followCamera.Chase(1.1f);
         }
 
         public void Restart()
@@ -103,17 +107,18 @@ namespace GameSystem
             PrepareRun();
             SetState(RunState.Running);
             hud.ShowRun();
+            followCamera.Chase(0.7f);
         }
 
         void PrepareRun()
         {
             Pace.Reset();
             Score.Reset();
+            recordAnnounced = false;
             runner.ResetRunner();
             runnerView.ResetView();
             track.ResetTrack(seed != 0 ? seed : Environment.TickCount, Pace.Speed);
             followCamera.SetSpeed01(0f);
-            followCamera.Snap();
         }
 
         void Run(float deltaTime, RunnerCommands commands)
@@ -131,19 +136,29 @@ namespace GameSystem
             if (State != RunState.Running) return;
             runnerView.SetForwardSpeed(Pace.Speed);
             followCamera.SetSpeed01(Pace.Difficulty);
-            hud.UpdateRun(Score.Points, Score.Distance, Score.Coins, stateTime < hintTime);
+            hud.UpdateRun(Score.Points, Score.Distance, Score.Coins, Pace.Difficulty, stateTime);
+
+            if (recordAnnounced || best <= 0 || Score.Points <= best) return;
+            recordAnnounced = true;
+            hud.AnnounceRecord();
+        }
+
+        void OnCoinCollected(Coin coin)
+        {
+            Score.AddCoin();
+            hud.PopCoin();
         }
 
         void OnCrashed(Obstacle obstacle)
         {
             runnerView.SetForwardSpeed(0f);
-            followCamera.Shake(0.35f, 0.45f);
+            followCamera.ShowCrash();
+            hud.Crash();
             SetState(RunState.Crashed);
         }
 
         void ShowResult()
         {
-            int best = bestScore.Load();
             bool newBest = Score.Points > best;
             if (newBest)
             {

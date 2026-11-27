@@ -14,16 +14,16 @@ namespace TrackSystem
             this.parent = parent;
         }
 
-        public GameObject Get(GameObject prefab, Vector3 position)
+        public GameObject Get(GameObject prefab, Vector3 position, Quaternion rotation)
         {
             if (free.TryGetValue(prefab, out Stack<GameObject> stack) && stack.Count > 0)
             {
                 GameObject item = stack.Pop();
-                item.transform.position = position;
+                item.transform.SetPositionAndRotation(position, rotation);
                 item.SetActive(true);
                 return item;
             }
-            return Object.Instantiate(prefab, position, Quaternion.identity, parent);
+            return Object.Instantiate(prefab, position, rotation, parent);
         }
 
         public void Release(GameObject prefab, GameObject item)
